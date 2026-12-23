@@ -1,0 +1,68 @@
+{
+  "sourceFingerprint": "9967206fa2a5982fe8c1e7e52c7ed4ec4c5a690d624931696da2a4e51387e745",
+  "items": [
+    {
+      "id": "kit",
+      "name": "急救箱",
+      "trigger": "manual",
+      "charges": 3,
+      "removeWhenExhausted": true,
+      "target": "other",
+      "effects": [
+        {
+          "attributeId": "hp",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": 2
+          },
+          "target": "target"
+        }
+      ],
+      "modifiers": [],
+      "checkRuleId": null,
+      "checkOutcome": "any",
+      "damageAttributeId": null,
+      "preventDamage": null
+    },
+    {
+      "id": "tonic",
+      "name": "专注药剂",
+      "trigger": "manual",
+      "charges": 1,
+      "removeWhenExhausted": true,
+      "target": "self",
+      "effects": [
+        {
+          "buffId": "focus",
+          "target": "actor"
+        }
+      ],
+      "modifiers": [],
+      "checkRuleId": null,
+      "checkOutcome": "any",
+      "damageAttributeId": null,
+      "preventDamage": null
+    }
+  ],
+  "buffs": [
+    {
+      "id": "focus",
+      "name": "专注",
+      "duration": {
+        "unit": "checks",
+        "count": 2
+      },
+      "stacking": "refresh",
+      "maxStacks": 1,
+      "modifiers": [
+        {
+          "attributeId": "strength",
+          "amount": 2
+        }
+      ],
+      "tickEffects": []
+    }
+  ],
+  "unsupported": []
+}

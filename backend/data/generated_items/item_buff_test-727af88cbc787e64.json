@@ -1,0 +1,238 @@
+{
+  "sourceFingerprint": "727af88cbc787e6411ac964ebe6433465cb6bb2d350e4016d8f4076fb05420d4",
+  "items": [
+    {
+      "id": "herb",
+      "name": "即时药草",
+      "trigger": "on_gain",
+      "charges": 1,
+      "removeWhenExhausted": true,
+      "target": "self",
+      "effects": [
+        {
+          "attributeId": "hp",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": 2
+          },
+          "target": "actor"
+        }
+      ],
+      "modifiers": [],
+      "checkRuleId": null,
+      "checkOutcome": "any",
+      "damageAttributeId": null,
+      "preventDamage": null
+    },
+    {
+      "id": "medkit",
+      "name": "多次急救箱",
+      "trigger": "manual",
+      "charges": 3,
+      "removeWhenExhausted": true,
+      "target": "other",
+      "effects": [
+        {
+          "attributeId": "hp",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": 2
+          },
+          "target": "target"
+        }
+      ],
+      "modifiers": [],
+      "checkRuleId": null,
+      "checkOutcome": "any",
+      "damageAttributeId": null,
+      "preventDamage": null
+    },
+    {
+      "id": "amulet",
+      "name": "安神护符",
+      "trigger": "after_check",
+      "charges": 2,
+      "removeWhenExhausted": true,
+      "target": "self",
+      "effects": [
+        {
+          "attributeId": "san",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": 1
+          },
+          "target": "actor"
+        }
+      ],
+      "modifiers": [],
+      "checkRuleId": "trial_check",
+      "checkOutcome": "any",
+      "damageAttributeId": null,
+      "preventDamage": null
+    },
+    {
+      "id": "tonic",
+      "name": "力量药剂",
+      "trigger": "manual",
+      "charges": 1,
+      "removeWhenExhausted": true,
+      "target": "self",
+      "effects": [
+        {
+          "buffId": "focus",
+          "target": "actor"
+        }
+      ],
+      "modifiers": [],
+      "checkRuleId": null,
+      "checkOutcome": "any",
+      "damageAttributeId": null,
+      "preventDamage": null
+    },
+    {
+      "id": "shield",
+      "name": "辟邪盾",
+      "trigger": "before_damage",
+      "charges": 2,
+      "removeWhenExhausted": true,
+      "target": "self",
+      "effects": [],
+      "modifiers": [],
+      "checkRuleId": null,
+      "checkOutcome": "any",
+      "damageAttributeId": "san",
+      "preventDamage": "all"
+    },
+    {
+      "id": "recovery_charm",
+      "name": "回春符",
+      "trigger": "on_damage",
+      "charges": 2,
+      "removeWhenExhausted": true,
+      "target": "self",
+      "effects": [
+        {
+          "attributeId": "hp",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": 1
+          },
+          "target": "actor"
+        }
+      ],
+      "modifiers": [],
+      "checkRuleId": null,
+      "checkOutcome": "any",
+      "damageAttributeId": "hp",
+      "preventDamage": null
+    },
+    {
+      "id": "ring",
+      "name": "力量戒指",
+      "trigger": "passive",
+      "charges": null,
+      "removeWhenExhausted": false,
+      "target": "self",
+      "effects": [],
+      "modifiers": [
+        {
+          "attributeId": "strength",
+          "amount": 1
+        }
+      ],
+      "checkRuleId": null,
+      "checkOutcome": "any",
+      "damageAttributeId": null,
+      "preventDamage": null
+    },
+    {
+      "id": "elixir",
+      "name": "再生药水",
+      "trigger": "manual",
+      "charges": 1,
+      "removeWhenExhausted": true,
+      "target": "any",
+      "effects": [
+        {
+          "buffId": "regeneration",
+          "target": "target"
+        }
+      ],
+      "modifiers": [],
+      "checkRuleId": null,
+      "checkOutcome": "any",
+      "damageAttributeId": null,
+      "preventDamage": null
+    },
+    {
+      "id": "bead",
+      "name": "暖心念珠",
+      "trigger": "after_action",
+      "charges": 1,
+      "removeWhenExhausted": true,
+      "target": "self",
+      "effects": [
+        {
+          "attributeId": "hp",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": 1
+          },
+          "target": "actor"
+        }
+      ],
+      "modifiers": [],
+      "checkRuleId": null,
+      "checkOutcome": "any",
+      "damageAttributeId": null,
+      "preventDamage": null
+    }
+  ],
+  "buffs": [
+    {
+      "id": "focus",
+      "name": "力量专注",
+      "duration": {
+        "unit": "checks",
+        "count": 2
+      },
+      "stacking": "refresh",
+      "maxStacks": 1,
+      "modifiers": [
+        {
+          "attributeId": "strength",
+          "amount": 2
+        }
+      ],
+      "tickEffects": []
+    },
+    {
+      "id": "regeneration",
+      "name": "再生状态",
+      "duration": {
+        "unit": "actions",
+        "count": 2
+      },
+      "stacking": "stack",
+      "maxStacks": 2,
+      "modifiers": [],
+      "tickEffects": [
+        {
+          "attributeId": "hp",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": 1
+          },
+          "target": "actor"
+        }
+      ]
+    }
+  ],
+  "unsupported": []
+}

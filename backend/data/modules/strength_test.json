@@ -1,0 +1,47 @@
+{
+  "id": "strength_test",
+  "title": "断桥试炼（加成检定测试）",
+  "world": "冒险队必须通过一座断桥。所有行动及检定使用此剧本的规则。",
+  "openingScene": "战士与学者来到断桥前，两侧岩壁之间留有一道可以跳过的裂口。",
+  "roles": ["战士", "学者"],
+  "attributes": [
+    { "id": "strength", "name": "力量", "default": 5, "min": 0, "max": 10 },
+    { "id": "stamina", "name": "体力", "default": 10, "min": 0, "max": 10 }
+  ],
+  "roleAttributes": { "学者": { "strength": 3, "stamina": 8 } },
+  "ruleDefinitions": [
+    {
+      "id": "jump_check",
+      "name": "力量跳跃检定",
+      "text": "投掷一次六面骰，将骰点与行动角色的力量相加。和大于或等于10则检定成功，否则失败。成功时行动角色体力减少2点；失败时行动角色体力减少4点。"
+    }
+  ],
+  "kp": {
+    "personality": "热情、勇敢、喜欢鼓励冒险者。",
+    "style": "简明的奇幻冒险叙事，突出团队合作。",
+    "hostRules": ["严格等待本地检定结算结果，按已确定的属性和剧情状态叙述。"]
+  },
+  "defaultDifficulty": "normal",
+  "difficultyProfiles": {
+    "easy": { "label": "简单", "hintPolicy": "主动提示行动机会。", "challengePolicy": "明确介绍检定的风险。", "failurePolicy": "鼓励寻找其他办法。" },
+    "normal": { "label": "普通", "hintPolicy": "按玩家调查给出提示。", "challengePolicy": "根据剧本正常主持。", "failurePolicy": "描述确定的失败后果。" },
+    "hard": { "label": "困难", "hintPolicy": "减少主动提示。", "challengePolicy": "要求玩家说清行动方式。", "failurePolicy": "严谨描述已经确定的后果。" }
+  },
+  "startNode": "bridge",
+  "nodes": [
+    {
+      "id": "bridge", "title": "断桥入口", "sceneId": "scene_bridge",
+      "description": "你们站在断桥边，可以尝试跃过裂口。",
+      "actions": [
+        {
+          "id": "jump", "name": "尝试跳过断桥", "aliases": ["跳过去", "跳过断桥", "跳跃"],
+          "ruleId": "jump_check",
+          "targetNode": "success", "result": "行动者成功跳到了对岸。",
+          "failureNode": "failure", "failureResult": "行动者没能跳过断桥，只好退回安全处。"
+        }
+      ]
+    },
+    { "id": "success", "title": "结局：跨越断桥", "sceneId": "scene_bridge_success", "description": "行动者到达对岸，完成了这次试炼。", "ending": true },
+    { "id": "failure", "title": "结局：止步断桥", "sceneId": "scene_bridge_failure", "description": "行动者退回安全处，等待其他渡桥方案。", "ending": true }
+  ]
+}

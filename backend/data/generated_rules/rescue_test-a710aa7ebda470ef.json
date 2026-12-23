@@ -1,0 +1,106 @@
+{
+  "sourceFingerprint": "a710aa7ebda470ef7429a489b1220e733af861361d120ac38639b6bbcf13096e",
+  "rules": [
+    {
+      "id": "search_supplies",
+      "name": "搜索物资检定",
+      "diceSides": 6,
+      "condition": {
+        "left": {
+          "kind": "roll"
+        },
+        "operator": ">=",
+        "right": {
+          "kind": "constant",
+          "value": 4
+        }
+      },
+      "onSuccess": [
+        {
+          "attributeId": "stamina",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": -1
+          },
+          "target": "actor"
+        },
+        {
+          "itemId": "medkit",
+          "operation": "gain",
+          "quantity": 1,
+          "target": "actor"
+        }
+      ],
+      "onFailure": [
+        {
+          "attributeId": "stamina",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": -2
+          },
+          "target": "actor"
+        }
+      ],
+      "requiresItems": []
+    },
+    {
+      "id": "medical_check",
+      "name": "专业治疗检定",
+      "diceSides": 6,
+      "condition": {
+        "left": {
+          "kind": "calculation",
+          "operator": "+",
+          "left": {
+            "kind": "roll"
+          },
+          "right": {
+            "kind": "attribute",
+            "attributeId": "medicine",
+            "target": "actor"
+          }
+        },
+        "operator": ">=",
+        "right": {
+          "kind": "constant",
+          "value": 7
+        }
+      },
+      "onSuccess": [
+        {
+          "itemId": "medkit",
+          "operation": "consume",
+          "quantity": 1,
+          "target": "actor"
+        },
+        {
+          "attributeId": "hp",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": 4
+          },
+          "target": "target"
+        }
+      ],
+      "onFailure": [
+        {
+          "itemId": "medkit",
+          "operation": "consume",
+          "quantity": 1,
+          "target": "actor"
+        }
+      ],
+      "requiresItems": [
+        {
+          "itemId": "medkit",
+          "quantity": 1,
+          "target": "actor"
+        }
+      ]
+    }
+  ],
+  "unsupported": []
+}

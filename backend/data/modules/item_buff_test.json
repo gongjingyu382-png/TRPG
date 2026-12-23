@@ -1,0 +1,69 @@
+{
+  "id": "item_buff_test",
+  "title": "遗迹补给站（物品与 Buff 规则测试）",
+  "world": "两名调查者在古陵补给站测试探险物资、特殊护符与临时状态。",
+  "openingScene": "侦探与医生进入补给站，可以取用药草与急救箱，也可以尝试机关或模拟遭受损伤。",
+  "roles": ["侦探", "医生"],
+  "attributes": [
+    { "id": "hp", "name": "生命值", "default": 6, "min": 0, "max": 20 },
+    { "id": "san", "name": "精神值", "default": 4, "min": 0, "max": 15 },
+    { "id": "strength", "name": "力量", "default": 4, "min": 0, "max": 15 }
+  ],
+  "roleAttributes": { "侦探": { "hp": 5 }, "医生": { "strength": 3 } },
+  "items": [
+    { "id": "herb", "name": "即时药草", "ruleText": "一旦获得立即恢复持有者 2 点生命值，只触发一次并立即消失。" },
+    { "id": "medkit", "name": "多次急救箱", "ruleText": "每个急救箱有3次主动使用机会，只能对其他玩家使用。每次目标玩家生命值增加2点，次数用尽后该急救箱移除。" },
+    { "id": "amulet", "name": "安神护符", "ruleText": "持有者每次完成机关检定 trial_check 后（无论成功或失败），自动恢复持有者1点精神值并消耗一次机会。每件护符有2次机会，用尽即消失。" },
+    { "id": "tonic", "name": "力量药剂", "ruleText": "仅能主动对自己使用一次，使用后给予自己 focus Buff，之后该药剂消失。" },
+    { "id": "shield", "name": "辟邪盾", "ruleText": "持有者的精神值即将减少时自动完全免疫该次精神值损失并消耗一次机会。每件辟邪盾有2次机会，用尽后消失；没有其他效果。" },
+    { "id": "recovery_charm", "name": "回春符", "ruleText": "每当持有者的生命值实际减少后，自动恢复持有者1点生命值并消耗一次机会。每件回春符共有2次机会，用尽后消失。" },
+    { "id": "ring", "name": "力量戒指", "ruleText": "每持有一枚戒指，持有期间的检定有效力量持续增加1点，不修改基础力量。无使用次数限制，也不需要主动使用。" },
+    { "id": "elixir", "name": "再生药水", "ruleText": "一次性主动使用，可指定自己或任何其他玩家。给予指定目标 regeneration Buff，使用后药水消失。" },
+    { "id": "bead", "name": "暖心念珠", "ruleText": "持有者完成下一次行动后自动恢复1点生命值，仅触发一次，之后念珠消失。" }
+  ],
+  "roleInventories": {
+    "侦探": { "amulet": 1, "tonic": 2, "shield": 1, "recovery_charm": 1, "ring": 1, "elixir": 3 },
+    "医生": { "bead": 1 }
+  },
+  "buffDefinitions": [
+    { "id": "focus", "name": "力量专注", "text": "持有者接下来的2次检定中有效力量增加2点，基础属性不变。完成第2次检定后移除。再次获得时刷新为2次，不叠加。" },
+    { "id": "regeneration", "name": "再生状态", "text": "持有者在接下来的2次行动结束时每层恢复1点生命值；最多可叠加2层，各层的持续次数独立计算，到期移除。没有其他属性修正。" }
+  ],
+  "ruleDefinitions": [
+    { "id": "trial_check", "name": "机关检定", "text": "行动者投掷一次六面骰，骰点与行动者自身力量相加，大于或等于8则成功，否则失败。成功和失败都不直接改变属性或物品。" }
+  ],
+  "kp": {
+    "personality": "沉着、友善，清楚说明已实际发生的游戏效果。",
+    "style": "简洁的探险叙事。",
+    "hostRules": ["根据本地已结算的道具和 Buff 状态描述剧情，不自行增减次数和属性。"]
+  },
+  "defaultDifficulty": "normal",
+  "difficultyProfiles": {
+    "easy": { "label": "简单", "hintPolicy": "主动提示可用物资。", "challengePolicy": "说明行动风险。", "failurePolicy": "提供其他行动建议。" },
+    "normal": { "label": "普通", "hintPolicy": "按玩家行动给出提示。", "challengePolicy": "按照剧本规则主持。", "failurePolicy": "描述已确定的后果。" },
+    "hard": { "label": "困难", "hintPolicy": "减少主动提示。", "challengePolicy": "要求明确行动意图。", "failurePolicy": "严格描述后果。" }
+  },
+  "startNode": "supply",
+  "nodes": [
+    {
+      "id": "supply", "title": "遗迹补给站", "sceneId": "scene_supply", "description": "这里有可以测试的补给物资和机关。",
+      "actions": [
+        { "id": "gain_herb", "name": "拾取即时药草", "targetNode": "supply", "result": "拾取了药草。", "once": true,
+          "effects": [{ "itemId": "herb", "operation": "gain", "quantity": 1 }] },
+        { "id": "gain_medkit", "name": "拾取两个急救箱", "targetNode": "supply", "result": "拾取了两个急救箱。", "once": true,
+          "effects": [{ "itemId": "medkit", "operation": "gain", "quantity": 2 }] },
+        { "id": "trial", "name": "尝试机关检定", "ruleId": "trial_check", "targetNode": "supply", "result": "成功推动测试机关。",
+          "failureNode": "supply", "failureResult": "没能推动测试机关，可以继续尝试。" },
+        { "id": "mental_damage", "name": "模拟精神伤害", "targetNode": "supply", "result": "遭遇精神冲击。",
+          "effects": [{ "attributeId": "san", "operation": "add", "value": { "kind": "constant", "value": -3 } }] },
+        { "id": "physical_damage", "name": "模拟生命伤害", "targetNode": "supply", "result": "遭遇身体损伤。",
+          "effects": [{ "attributeId": "hp", "operation": "add", "value": { "kind": "constant", "value": -2 } }] },
+        { "id": "discard_ring", "name": "放下力量戒指", "targetNode": "supply", "result": "放下了力量戒指。",
+          "requiresItems": [{ "itemId": "ring", "quantity": 1 }], "effects": [{ "itemId": "ring", "operation": "consume", "quantity": 1 }] },
+        { "id": "rest", "name": "观察环境", "targetNode": "supply", "result": "完成一次普通行动。" },
+        { "id": "leave", "name": "结束测试", "targetNode": "ending", "result": "补给测试结束。" }
+      ]
+    },
+    { "id": "ending", "title": "结局：补给测试结束", "sceneId": "scene_supply_ending", "description": "团队清点物资和状态，准备离开补给站。", "ending": true }
+  ]
+}

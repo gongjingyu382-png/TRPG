@@ -1,0 +1,54 @@
+{
+  "sourceFingerprint": "5452ab3ebf34b873dd9470135d37cf4b9070e00e70ff11c9b19c84dd2220f54c",
+  "rules": [
+    {
+      "id": "unlock_check",
+      "name": "机关开启检定",
+      "diceSides": 6,
+      "condition": {
+        "left": {
+          "kind": "calculation",
+          "operator": "+",
+          "left": {
+            "kind": "roll"
+          },
+          "right": {
+            "kind": "attribute",
+            "attributeId": "strength",
+            "target": "actor"
+          }
+        },
+        "operator": ">=",
+        "right": {
+          "kind": "constant",
+          "value": 8
+        }
+      },
+      "onSuccess": [
+        {
+          "attributeId": "stamina",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": -1
+          },
+          "target": "actor"
+        }
+      ],
+      "onFailure": [
+        {
+          "attributeId": "stamina",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": -2
+          },
+          "target": "actor"
+        }
+      ],
+      "requiresItems": [],
+      "requiresAttributes": []
+    }
+  ],
+  "unsupported": []
+}

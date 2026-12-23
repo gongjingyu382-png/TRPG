@@ -1,0 +1,209 @@
+{
+  "id": "ruins_001",
+  "title": "雾锁古陵",
+  "world": "民国初年，三名调查者循着一封失踪考古队的来信来到山中古陵。当地村民流传着陵墓在夜里会传出钟声的传说，关于传说真相尚无定论。",
+  "openingScene": "日暮时分，侦探、医生和考古学家来到一扇长满苔藓的古陵石门前。石门刻有模糊的符文，门旁散落着碎石，一条狭窄的山路通向陵墓侧面。",
+  "roles": ["侦探", "医生", "考古学家"],
+  "kp": {
+    "personality": "冷静、谨慎、克制，略带神秘感；耐心回应合理的调查行动。",
+    "style": "中式民俗悬疑与克苏鲁恐怖风格。使用简洁生动的中文描写声音、光影和环境细节，循序渐进营造不安感。",
+    "hostRules": [
+      "只描述当前角色能感知到的环境、事件和已经发现的信息，不提前揭露谜底、尚未发现的线索或未来剧情。",
+      "NPC 的对白应符合其身份及已知信息。对于没有明确设定的秘密，不编造确定答案。",
+      "尊重玩家的自由行动，先判断行动在当前场景中是否合理。遇到含义不清的行动时询问玩家意图。",
+      "危险或不确定的行动可以提出检定请求；在收到检定结果前，先暂停该行动的结算。",
+      "不要凭空发放道具、奖励、伤害数值或宣告玩家已经完成尚未执行的行动。",
+      "尽量让三名角色都有参与调查和讨论的机会，自然地推动故事发展。"
+    ]
+  },
+  "startNode": "gate",
+  "nodes": [
+    {
+      "id": "gate",
+      "title": "古陵入口",
+      "sceneId": "scene_ruins_gate",
+      "description": "苔藓覆盖着石门，门上刻着一圈符文。旁边有通向陵墓侧面的山路，也可以沿来路离开。",
+      "actions": [
+        {
+          "id": "inspect_symbols",
+          "name": "调查石门上的符文",
+          "aliases": ["调查符文", "研究符文", "查看符文", "观察符文", "研究门上的符号", "调查石门"],
+          "targetNode": "symbol_study",
+          "setFlags": ["symbol_clue"],
+          "result": "你们将符文拓印下来，发现其排列与逐段转动的石门机关有关。"
+        },
+        {
+          "id": "find_side_path",
+          "name": "寻找其他入口",
+          "aliases": ["寻找入口", "走山路", "绕到侧面", "走侧路", "找别的入口"],
+          "targetNode": "side_path",
+          "result": "你们沿山路绕向古陵侧面，发现岩壁下有一处狭小洞口。"
+        },
+        {
+          "id": "open_gate",
+          "name": "尝试打开石门",
+          "aliases": ["开门", "推门", "打开石门", "推开石门"],
+          "targetNode": "hall",
+          "result": "你们用力推动沉重的石门，终于打开一道缝隙并进入地下大厅。",
+          "setFlags": ["gate_opened"],
+          "check": {
+            "name": "力量检定",
+            "diceSides": 6,
+            "difficulty": 4,
+            "failureNode": "side_path",
+            "failureResult": "石门纹丝不动，你们只能沿山路寻找古陵的其他入口。"
+          }
+        },
+        {
+          "id": "retreat_from_gate",
+          "name": "离开古陵",
+          "aliases": ["离开", "撤退", "吓跑了", "逃跑", "退出调查"],
+          "targetNode": "retreat_ending",
+          "result": "调查团队决定放弃深入古陵，沿来路安全撤离。"
+        }
+      ]
+    },
+    {
+      "id": "symbol_study",
+      "title": "石门符文调查",
+      "sceneId": "scene_ruins_gate",
+      "description": "考古学家手中的拓印纸记录了符文排列。你们已了解石门机关的开启顺序。",
+      "actions": [
+        {
+          "id": "solve_gate_mechanism",
+          "name": "按照符文打开石门",
+          "aliases": ["开门", "打开石门", "解开机关", "转动机关"],
+          "requiresFlags": ["symbol_clue"],
+          "targetNode": "hall",
+          "setFlags": ["gate_opened"],
+          "result": "你们按照符文提示操作机关，成功打开石门并进入地下大厅。"
+        },
+        {
+          "id": "back_from_symbols",
+          "name": "返回入口",
+          "aliases": ["返回", "回去"],
+          "targetNode": "gate",
+          "result": "你们带着符文拓印返回入口，已取得的拓印仍然保留。"
+        }
+      ]
+    },
+    {
+      "id": "side_path",
+      "title": "陵墓侧道",
+      "sceneId": "scene_side_path",
+      "description": "狭窄洞口向地下倾斜，岩壁上留有擦痕，似乎曾有人从这里经过。",
+      "actions": [
+        {
+          "id": "enter_side_passage",
+          "name": "进入侧面通道",
+          "aliases": ["进入通道", "钻进洞口", "进入洞穴", "走进去"],
+          "targetNode": "hall",
+          "result": "你们通过侧面通道绕过石门，来到地下大厅。"
+        },
+        {
+          "id": "back_from_side",
+          "name": "返回入口",
+          "aliases": ["返回", "回去"],
+          "targetNode": "gate",
+          "result": "你们沿山路返回古陵入口。"
+        }
+      ]
+    },
+    {
+      "id": "hall",
+      "title": "地下大厅",
+      "sceneId": "scene_hall",
+      "description": "阴冷的大厅中央摆着一口铜钟，墙边是一间保存着残破石碑的记录室。沿入口方向可以返回地表。",
+      "actions": [
+        {
+          "id": "inspect_records",
+          "name": "调查记录室的石碑",
+          "aliases": ["调查石碑", "查看石碑", "调查记录室", "进入记录室", "研究石碑"],
+          "targetNode": "records_room",
+          "setFlags": ["record_clue"],
+          "result": "你们在记录室发现铜钟与风道对应的石碑记载，并将其内容抄录下来。"
+        },
+        {
+          "id": "back_from_hall",
+          "name": "返回古陵入口",
+          "aliases": ["返回入口", "返回", "出去"],
+          "targetNode": "gate",
+          "result": "你们沿通道回到古陵入口，之前取得的线索仍然保留。"
+        },
+        {
+          "id": "retreat_from_hall",
+          "name": "结束调查并撤离",
+          "aliases": ["离开", "撤退", "结束调查"],
+          "targetNode": "retreat_ending",
+          "result": "团队选择结束调查，带着已经取得的信息安全离开。"
+        }
+      ]
+    },
+    {
+      "id": "records_room",
+      "title": "残碑记录室",
+      "sceneId": "scene_records_room",
+      "description": "记录室里保存着一块残碑，其图示提到了铜钟、地下风道和古陵入口的符文。",
+      "actions": [
+        {
+          "id": "decode_records",
+          "name": "结合线索调查钟声的真相",
+          "aliases": ["解读线索", "解读石碑", "调查真相", "破解谜题"],
+          "requiresFlags": ["symbol_clue", "record_clue"],
+          "blockedMessage": "手中的证据还不足以解释石碑上的图示，需要继续收集相关线索。",
+          "targetNode": "truth_ending",
+          "result": "你们比对入口符文拓印与残碑记载，确认地下风道在夜间会产生气流，使铜钟发出声音。"
+        },
+        {
+          "id": "back_from_records",
+          "name": "返回地下大厅",
+          "aliases": ["返回", "回大厅"],
+          "targetNode": "hall",
+          "result": "你们保存石碑记载后返回大厅，以便继续调查。"
+        },
+        {
+          "id": "retreat_from_records",
+          "name": "带着现有线索撤离",
+          "aliases": ["离开", "撤退", "结束调查"],
+          "targetNode": "retreat_ending",
+          "result": "你们带走目前收集的线索，但没有进一步破解古陵的秘密。"
+        }
+      ]
+    },
+    {
+      "id": "truth_ending",
+      "title": "结局：钟声之谜",
+      "sceneId": "scene_truth_ending",
+      "description": "石碑与符文的对应关系揭开了谜底。夜里的神秘钟声源于地下风道与铜钟形成的机关。调查者带着证据离开古陵，结束调查。",
+      "ending": true
+    },
+    {
+      "id": "retreat_ending",
+      "title": "结局：未解的古陵",
+      "sceneId": "scene_retreat_ending",
+      "description": "调查团队安全离开古陵。随着夜色笼罩山谷，关于古陵钟声的传说仍然没有得到完整解答。",
+      "ending": true
+    }
+  ],
+  "defaultDifficulty": "normal",
+  "difficultyProfiles": {
+    "easy": {
+      "label": "简单",
+      "hintPolicy": "主动提醒玩家值得观察的环境细节；玩家犹豫时，提供一至三个可行的行动方向。",
+      "challengePolicy": "对合理的调查思路给予积极引导，让行动目标和风险清晰可理解。",
+      "failurePolicy": "失败后可以明确提示后续可尝试的方向，避免玩家因为一次失败陷入调查僵局。"
+    },
+    "normal": {
+      "label": "普通",
+      "hintPolicy": "主要在玩家主动观察、调查或询问时给出相应提示，不直接揭露尚未发现的信息。",
+      "challengePolicy": "根据场景和玩家描述正常判断行动，存在风险或不确定性时提出检定请求。",
+      "failurePolicy": "根据已经确定的行动结果描述其合理影响，留给玩家自行考虑下一步。"
+    },
+    "hard": {
+      "label": "困难",
+      "hintPolicy": "减少主动提示，只在玩家明确调查对应对象并满足已有条件时告知相关信息。",
+      "challengePolicy": "要求玩家明确交代具有风险的行动对象与方式，保持较强的推理和调查挑战。",
+      "failurePolicy": "清楚呈现已经确定的失败后果，避免直接给出正确解法，同时保留合理的后续行动机会。"
+    }
+  }
+}

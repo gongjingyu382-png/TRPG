@@ -1,0 +1,102 @@
+{
+  "sourceFingerprint": "6819827ceaeb5bc5ec49fc0ac981c1f7ed5d1fc838c37f0e790f5998bc839108",
+  "rules": [
+    {
+      "id": "lowest_attack",
+      "name": "最小骰点机关",
+      "diceSides": 8,
+      "diceCount": 2,
+      "rollTarget": "actor",
+      "prepare": [
+        {
+          "kind": "state",
+          "store": "variable",
+          "key": "lowest",
+          "scope": "global",
+          "operation": "set",
+          "value": {
+            "kind": "diceAggregate",
+            "scope": "actor",
+            "operation": "min"
+          }
+        }
+      ],
+      "condition": {
+        "kind": "compare",
+        "left": {
+          "kind": "calculation",
+          "operator": "+",
+          "left": {
+            "kind": "state",
+            "store": "variable",
+            "scope": "global",
+            "key": "lowest"
+          },
+          "right": {
+            "kind": "attribute",
+            "attributeId": "defense",
+            "target": "target"
+          }
+        },
+        "operator": "<=",
+        "right": {
+          "kind": "constant",
+          "value": 6
+        }
+      },
+      "onSuccess": [
+        {
+          "attributeId": "hp",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": -2
+          },
+          "target": "target"
+        }
+      ],
+      "onFailure": [],
+      "branches": [],
+      "requiresItems": [],
+      "requiresAttributes": []
+    }
+  ],
+  "eventRules": [
+    {
+      "kind": "event",
+      "id": "record_lowest",
+      "name": "记录本次最小点数",
+      "event": "action_end",
+      "when": {
+        "kind": "compare",
+        "left": {
+          "kind": "state",
+          "store": "variable",
+          "scope": "global",
+          "key": "lowest"
+        },
+        "operator": ">",
+        "right": {
+          "kind": "constant",
+          "value": 0
+        }
+      },
+      "effects": [
+        {
+          "kind": "state",
+          "store": "counter",
+          "key": "last_low",
+          "scope": "actor",
+          "operation": "set",
+          "value": {
+            "kind": "state",
+            "store": "variable",
+            "scope": "global",
+            "key": "lowest"
+          }
+        }
+      ]
+    }
+  ],
+  "unsupported": []
+}

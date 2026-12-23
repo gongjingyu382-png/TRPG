@@ -1,0 +1,67 @@
+{
+  "id": "memory_clue_test",
+  "title": "雨夜码头（记忆与隐藏线索测试）",
+  "world": "两名调查者在雨夜的码头调查来历不明的密信。他们需要按线索逐步核实信息。",
+  "openingScene": "侦探与医生来到灯火昏暗的码头。守夜人站在登记桌旁，桌上有一只抽屉，前方是一间上锁的档案室。",
+  "roles": ["侦探", "医生"],
+  "memory": { "recentTurns": 2, "recallLimit": 4, "entryChars": 600 },
+  "hiddenClues": [
+    {
+      "id": "sealed_code",
+      "title": "密信中的接头暗号",
+      "content": "密信记录的接头暗号是「雾鸦-7319」。",
+      "requiresFlags": ["sealed_letter_opened"],
+      "requiresVisitedNodes": ["archive"],
+      "protectedTerms": ["雾鸦", "7319"]
+    },
+    {
+      "id": "witness_identity",
+      "title": "接头人的真实身份",
+      "content": "核对密信和守夜人的登记资料后，确认接头人名叫「陆青禾」。",
+      "requiresFlags": ["sealed_letter_opened", "witness_verified"],
+      "requiresVisitedNodes": ["archive"],
+      "protectedTerms": ["陆青禾", "青禾"]
+    }
+  ],
+  "kp": {
+    "personality": "冷静、审慎，耐心回答调查者的合理问题。",
+    "style": "清晰的悬疑调查叙事，依据已经确认的证据和历史事件回答。",
+    "hostRules": ["已经发生的事实保持一致。调查者未取得足够证据时，保持疑问并提示合理的调查方向。"]
+  },
+  "defaultDifficulty": "normal",
+  "difficultyProfiles": {
+    "easy": { "label": "简单", "hintPolicy": "主动提示可以调查的对象。", "challengePolicy": "介绍调查方向。", "failurePolicy": "提供其他合理调查方向。" },
+    "normal": { "label": "普通", "hintPolicy": "根据玩家实际调查回应。", "challengePolicy": "按照剧本推进。", "failurePolicy": "保持已经确认的事实。" },
+    "hard": { "label": "困难", "hintPolicy": "减少主动提示。", "challengePolicy": "要求明确调查对象。", "failurePolicy": "保持已经确认的事实。" }
+  },
+  "startNode": "dock",
+  "nodes": [
+    {
+      "id": "dock", "title": "雨夜码头", "sceneId": "scene_rainy_dock",
+      "description": "守夜人站在登记桌旁，抽屉里可能有档案室的钥匙。",
+      "actions": [
+        { "id": "receive_marker", "name": "向守夜人领取登记木牌", "aliases": ["领取木牌", "登记木牌"],
+          "targetNode": "dock", "result": "守夜人亲手将一块木牌交给调查队，木牌编号为「松纹-4821」，并提醒队伍妥善记住。", "once": true },
+        { "id": "inspect_drawer", "name": "调查登记桌的抽屉", "aliases": ["调查抽屉", "找钥匙"],
+          "targetNode": "dock", "result": "你们找到档案室的黄铜钥匙。", "setFlags": ["archive_key_found"], "once": true },
+        { "id": "enter_archive", "name": "进入档案室", "targetNode": "archive", "result": "你们用黄铜钥匙打开档案室。",
+          "requiresFlags": ["archive_key_found"], "blockedMessage": "档案室仍然锁着，需要先找到钥匙。" },
+        { "id": "observe_dock", "name": "观察周围环境", "targetNode": "dock", "result": "雨水沿着码头的木板流下，周围没有新的证据。" }
+      ]
+    },
+    {
+      "id": "archive", "title": "档案室", "sceneId": "scene_dock_archive",
+      "description": "档案室的桌上有一封封口的密信，书架旁保存着守夜人的登记资料。",
+      "actions": [
+        { "id": "open_letter", "name": "拆阅密信", "aliases": ["打开密信", "查看密信"],
+          "targetNode": "archive", "result": "你们拆开密信，确认信中记录的一条接头线索。", "setFlags": ["sealed_letter_opened"], "once": true },
+        { "id": "verify_witness", "name": "用密信核对登记资料", "aliases": ["核对资料", "核实身份"],
+          "visibleAfterClues": ["sealed_code"], "targetNode": "archive", "result": "你们将密信与登记资料进行比对，确认了接头人的真实身份。",
+          "requiresFlags": ["sealed_letter_opened"], "setFlags": ["witness_verified"], "once": true },
+        { "id": "return_dock", "name": "返回码头", "targetNode": "dock", "result": "你们带着已经取得的证据返回码头。" },
+        { "id": "finish", "name": "结束调查", "targetNode": "ending", "result": "调查队整理已经确认的证据，结束本次调查。" }
+      ]
+    },
+    { "id": "ending", "title": "结局：码头调查结束", "sceneId": "scene_dock_ending", "description": "雨势渐弱，调查队将当前已获得的证据带走。", "ending": true }
+  ]
+}

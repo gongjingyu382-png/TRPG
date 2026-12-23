@@ -1,0 +1,481 @@
+{
+  "sourceFingerprint": "a9ea31ce41d86f88cceca7890dabbbaa1a5446bd41959e309e2d253916c69c08",
+  "rules": [
+    {
+      "id": "advantage",
+      "name": "双骰优势",
+      "diceSides": 6,
+      "diceCount": 2,
+      "rollTarget": "actor",
+      "condition": {
+        "kind": "compare",
+        "left": {
+          "kind": "diceAggregate",
+          "scope": "actor",
+          "operation": "max"
+        },
+        "operator": ">=",
+        "right": {
+          "kind": "constant",
+          "value": 4
+        }
+      },
+      "onSuccess": [
+        {
+          "attributeId": "score",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": 1
+          },
+          "target": "actor"
+        }
+      ],
+      "onFailure": [],
+      "branches": [],
+      "requiresItems": [],
+      "requiresAttributes": []
+    },
+    {
+      "id": "parity",
+      "name": "偶数机关",
+      "diceSides": 6,
+      "diceCount": 1,
+      "rollTarget": "actor",
+      "condition": {
+        "kind": "compare",
+        "left": {
+          "kind": "calculation",
+          "operator": "%",
+          "left": {
+            "kind": "roll"
+          },
+          "right": {
+            "kind": "constant",
+            "value": 2
+          }
+        },
+        "operator": "==",
+        "right": {
+          "kind": "constant",
+          "value": 0
+        }
+      },
+      "onSuccess": [
+        {
+          "attributeId": "score",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": 2
+          },
+          "target": "actor"
+        }
+      ],
+      "onFailure": [],
+      "branches": [],
+      "requiresItems": [],
+      "requiresAttributes": []
+    },
+    {
+      "id": "critical",
+      "name": "四结果检定",
+      "diceSides": 12,
+      "diceCount": 1,
+      "rollTarget": "actor",
+      "condition": null,
+      "onSuccess": [],
+      "onFailure": [],
+      "branches": [
+        {
+          "id": "critical_failure",
+          "label": "大失败",
+          "success": false,
+          "when": {
+            "kind": "compare",
+            "left": {
+              "kind": "roll"
+            },
+            "operator": "==",
+            "right": {
+              "kind": "constant",
+              "value": 1
+            }
+          },
+          "effects": [
+            {
+              "attributeId": "hp",
+              "operation": "add",
+              "value": {
+                "kind": "constant",
+                "value": -2
+              },
+              "target": "actor"
+            }
+          ]
+        },
+        {
+          "id": "critical_success",
+          "label": "大成功",
+          "success": true,
+          "when": {
+            "kind": "compare",
+            "left": {
+              "kind": "roll"
+            },
+            "operator": "==",
+            "right": {
+              "kind": "constant",
+              "value": 12
+            }
+          },
+          "effects": [
+            {
+              "attributeId": "score",
+              "operation": "add",
+              "value": {
+                "kind": "constant",
+                "value": 3
+              },
+              "target": "actor"
+            }
+          ]
+        },
+        {
+          "id": "success",
+          "label": "成功",
+          "success": true,
+          "when": {
+            "kind": "compare",
+            "left": {
+              "kind": "roll"
+            },
+            "operator": ">=",
+            "right": {
+              "kind": "constant",
+              "value": 7
+            }
+          },
+          "effects": [
+            {
+              "attributeId": "score",
+              "operation": "add",
+              "value": {
+                "kind": "constant",
+                "value": 1
+              },
+              "target": "actor"
+            }
+          ]
+        },
+        {
+          "id": "failure",
+          "label": "失败",
+          "success": false,
+          "when": null,
+          "effects": [
+            {
+              "attributeId": "hp",
+              "operation": "add",
+              "value": {
+                "kind": "constant",
+                "value": -1
+              },
+              "target": "actor"
+            }
+          ]
+        }
+      ],
+      "requiresItems": [],
+      "requiresAttributes": []
+    },
+    {
+      "id": "team",
+      "name": "全员协作检定",
+      "diceSides": 6,
+      "diceCount": 1,
+      "rollTarget": "all",
+      "condition": {
+        "kind": "compare",
+        "left": {
+          "kind": "diceAggregate",
+          "scope": "all",
+          "operation": "sum"
+        },
+        "operator": ">=",
+        "right": {
+          "kind": "constant",
+          "value": 8
+        }
+      },
+      "onSuccess": [
+        {
+          "kind": "state",
+          "store": "variable",
+          "key": "team_total",
+          "scope": "global",
+          "operation": "set",
+          "value": {
+            "kind": "diceAggregate",
+            "scope": "all",
+            "operation": "sum"
+          }
+        },
+        {
+          "attributeId": "hp",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": 1
+          },
+          "target": "all"
+        }
+      ],
+      "onFailure": [
+        {
+          "kind": "state",
+          "store": "variable",
+          "key": "team_total",
+          "scope": "global",
+          "operation": "set",
+          "value": {
+            "kind": "diceAggregate",
+            "scope": "all",
+            "operation": "sum"
+          }
+        },
+        {
+          "attributeId": "hp",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": -1
+          },
+          "target": "all"
+        }
+      ],
+      "branches": [],
+      "requiresItems": [],
+      "requiresAttributes": []
+    },
+    {
+      "id": "nested_logic",
+      "name": "组合逻辑机关",
+      "diceSides": 6,
+      "diceCount": 1,
+      "rollTarget": "actor",
+      "condition": {
+        "kind": "or",
+        "conditions": [
+          {
+            "kind": "and",
+            "conditions": [
+              {
+                "kind": "compare",
+                "left": {
+                  "kind": "roll"
+                },
+                "operator": ">=",
+                "right": {
+                  "kind": "constant",
+                  "value": 4
+                }
+              },
+              {
+                "kind": "not",
+                "condition": {
+                  "kind": "compare",
+                  "left": {
+                    "kind": "roll"
+                  },
+                  "operator": "==",
+                  "right": {
+                    "kind": "constant",
+                    "value": 6
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "compare",
+            "left": {
+              "kind": "roll"
+            },
+            "operator": "==",
+            "right": {
+              "kind": "constant",
+              "value": 2
+            }
+          }
+        ]
+      },
+      "onSuccess": [
+        {
+          "attributeId": "score",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": 1
+          },
+          "target": "actor"
+        }
+      ],
+      "onFailure": [],
+      "branches": [],
+      "requiresItems": [],
+      "requiresAttributes": []
+    }
+  ],
+  "eventRules": [
+    {
+      "kind": "event",
+      "id": "round_energy",
+      "name": "回合补给",
+      "event": "round_start",
+      "when": null,
+      "effects": [
+        {
+          "attributeId": "stamina",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": 1
+          },
+          "target": "all"
+        },
+        {
+          "kind": "state",
+          "store": "counter",
+          "key": "round_starts",
+          "scope": "global",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "kind": "event",
+      "id": "track_actions",
+      "name": "行动计数",
+      "event": "action_end",
+      "when": null,
+      "effects": [
+        {
+          "kind": "state",
+          "store": "counter",
+          "key": "action_count",
+          "scope": "global",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "kind": "event",
+      "id": "track_scene",
+      "name": "场景进入计数",
+      "event": "scene_enter",
+      "when": null,
+      "effects": [
+        {
+          "kind": "state",
+          "store": "counter",
+          "key": "scene_entries",
+          "scope": "global",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "kind": "event",
+      "id": "failure_pressure",
+      "name": "连续失败惩罚",
+      "event": "consecutive_failure",
+      "when": {
+        "kind": "compare",
+        "left": {
+          "kind": "historyCount",
+          "event": "check_resolved",
+          "scope": "actor",
+          "success": false,
+          "branchId": null,
+          "consecutive": true
+        },
+        "operator": "==",
+        "right": {
+          "kind": "constant",
+          "value": 2
+        }
+      },
+      "effects": [
+        {
+          "attributeId": "hp",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": -1
+          },
+          "target": "actor"
+        },
+        {
+          "kind": "state",
+          "store": "counter",
+          "key": "failure_penalties",
+          "scope": "actor",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "kind": "event",
+      "id": "remember_team",
+      "name": "记录协作骰点",
+      "event": "action_end",
+      "when": {
+        "kind": "compare",
+        "left": {
+          "kind": "state",
+          "store": "variable",
+          "scope": "global",
+          "key": "team_total"
+        },
+        "operator": ">",
+        "right": {
+          "kind": "constant",
+          "value": 0
+        }
+      },
+      "effects": [
+        {
+          "kind": "state",
+          "store": "counter",
+          "key": "last_team_roll",
+          "scope": "global",
+          "operation": "set",
+          "value": {
+            "kind": "state",
+            "store": "variable",
+            "scope": "global",
+            "key": "team_total"
+          }
+        }
+      ]
+    }
+  ],
+  "unsupported": []
+}

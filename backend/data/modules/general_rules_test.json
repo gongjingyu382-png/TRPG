@@ -1,0 +1,58 @@
+{
+  "id": "general_rules_test",
+  "title": "规则试炼场（可组合 DSL 测试）",
+  "world": "两名玩家进入规则试炼场，可重复测试不同骰子机制以及团队协作。",
+  "openingScene": "大厅里有五座机制不同的试炼机关，可自由选择测试。",
+  "roles": ["勇士", "学者"],
+  "attributes": [
+    { "id": "hp", "name": "生命值", "default": 10, "min": 0, "max": 20 },
+    { "id": "score", "name": "积分", "default": 0, "min": 0, "max": 100 },
+    { "id": "stamina", "name": "体力", "default": 3, "min": 0, "max": 20 }
+  ],
+  "ruleDefinitions": [
+    { "id": "advantage", "name": "双骰优势", "text": "行动者投掷两个六面骰，取这两个骰点的较大值进行检定，最大值大于或等于4时成功。成功时行动者积分增加1点，失败没有数值效果。" },
+    { "id": "parity", "name": "偶数机关", "text": "行动者投掷一个六面骰，骰点为偶数（骰点除以2取余等于0）时成功，行动者积分增加2点。奇数时失败，没有数值效果。" },
+    { "id": "critical", "name": "四结果检定", "text": "行动者投掷一个十二面骰。生成四个按顺序优先匹配的分支：骰点等于1时为 critical_failure（大失败，success=false），行动者生命值减少2；骰点等于12时为 critical_success（大成功，success=true），行动者积分增加3；骰点大于等于7时为 success（成功，success=true），行动者积分增加1；最后无条件兜底为 failure（失败，success=false），行动者生命值减少1。" },
+    { "id": "team", "name": "全员协作检定", "text": "所有当前玩家各投掷一个六面骰，计算本次全部骰点之和。总和大于或等于8则成功，否则失败。两种结果均先将总点数写入本次行动的全局临时变量 team_total。成功时全体玩家生命值各增加1；失败时全体玩家生命值各减少1。" },
+    { "id": "nested_logic", "name": "组合逻辑机关", "text": "行动者投掷一个六面骰。判定条件为：(骰点大于或等于4 且 非(骰点等于6)) 或 (骰点等于2)。满足条件则成功，行动者积分增加1；否则失败，无效果。保留与或非的嵌套逻辑。" }
+  ],
+  "eventDefinitions": [
+    { "id": "round_energy", "name": "回合补给", "text": "每次回合开始事件 round_start，全体玩家各恢复1点体力，并将全局计数器 round_starts 增加1。" },
+    { "id": "track_actions", "name": "行动计数", "text": "每次 action_end 行动结束事件，将全局计数器 action_count 增加1。" },
+    { "id": "track_scene", "name": "场景进入计数", "text": "每次 scene_enter 进入新场景事件，将全局计数器 scene_entries 增加1。" },
+    { "id": "failure_pressure", "name": "连续失败惩罚", "text": "consecutive_failure 事件中，查询本次行动者的 check_resolved 历史事件：从最近一次起连续且 success=false 的检定次数恰好等于2时，行动者生命值减少1，并将行动者自己的计数器 failure_penalties 增加1。" },
+    { "id": "remember_team", "name": "记录协作骰点", "text": "action_end 事件中，如果本次行动的全局临时变量 team_total 大于0，则将全局计数器 last_team_roll 设置为该临时变量的值。" }
+  ],
+  "kp": {
+    "personality": "客观、清楚、鼓励试验。",
+    "style": "简短说明本地规则结果和事件反馈。",
+    "hostRules": ["只依据本地已计算的骰子、分支和状态，不自行更改规则。"]
+  },
+  "defaultDifficulty": "normal",
+  "difficultyProfiles": {
+    "easy": { "label": "简单", "hintPolicy": "主动解释机关。", "challengePolicy": "说明检定。", "failurePolicy": "鼓励重试。" },
+    "normal": { "label": "普通", "hintPolicy": "按行动给出提示。", "challengePolicy": "按规则判断。", "failurePolicy": "描述实际结果。" },
+    "hard": { "label": "困难", "hintPolicy": "减少提示。", "challengePolicy": "要求明确行动。", "failurePolicy": "描述实际后果。" }
+  },
+  "startNode": "arena",
+  "nodes": [
+    {
+      "id": "arena", "title": "规则试炼大厅", "sceneId": "scene_rule_arena", "description": "五种试炼机关等待玩家进行测试。",
+      "actions": [
+        { "id": "test_advantage", "name": "进行双骰优势检定", "ruleId": "advantage", "targetNode": "arena", "result": "双骰试炼成功。", "failureNode": "arena", "failureResult": "双骰试炼失败。" },
+        { "id": "test_parity", "name": "触发偶数机关", "ruleId": "parity", "targetNode": "arena", "result": "偶数效果触发。", "failureNode": "arena", "failureResult": "奇数，没有触发效果。" },
+        { "id": "test_critical", "name": "进行十二面骰四结果检定", "ruleId": "critical", "targetNode": "arena", "result": "普通成功。", "failureNode": "arena", "failureResult": "普通失败。",
+          "outcomes": {
+            "critical_success": { "targetNode": "reward", "result": "大成功，奖励室开放。" },
+            "critical_failure": { "targetNode": "trap", "result": "大失败，机关落入陷阱。" }
+          } },
+        { "id": "test_team", "name": "全员协作投骰", "ruleId": "team", "targetNode": "arena", "result": "协作试炼成功。", "failureNode": "arena", "failureResult": "协作试炼失败。" },
+        { "id": "test_logic", "name": "进行组合逻辑检定", "ruleId": "nested_logic", "targetNode": "arena", "result": "组合条件满足。", "failureNode": "arena", "failureResult": "组合条件未满足。" },
+        { "id": "leave", "name": "结束试炼", "targetNode": "ending", "result": "试炼结束。" }
+      ]
+    },
+    { "id": "reward", "title": "奖励室", "sceneId": "scene_rule_reward", "description": "这里是大成功才会到达的奖励室。", "actions": [{ "id": "return_reward", "name": "返回大厅", "targetNode": "arena", "result": "返回试炼大厅。" }] },
+    { "id": "trap", "title": "机关陷阱", "sceneId": "scene_rule_trap", "description": "这里是大失败进入的陷阱区域。", "actions": [{ "id": "return_trap", "name": "返回大厅", "targetNode": "arena", "result": "返回试炼大厅。" }] },
+    { "id": "ending", "title": "试炼结束", "sceneId": "scene_rule_end", "description": "队伍完成规则试炼。", "ending": true }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "id": "rescue_test",
+  "title": "古陵救援（多人属性与物品测试）",
+  "world": "侦探与医生在古陵营地集结，必须合理利用有限的医疗物资。",
+  "openingScene": "侦探受了伤，医生与他来到营地。地上有一份急救包，营地角落还有一箱需要仔细搜查的物资。",
+  "roles": ["侦探", "医生"],
+  "attributes": [
+    { "id": "hp", "name": "生命值", "default": 10, "min": 0, "max": 10 },
+    { "id": "medicine", "name": "医疗", "default": 2, "min": 0, "max": 10 },
+    { "id": "stamina", "name": "体力", "default": 6, "min": 0, "max": 6 }
+  ],
+  "roleAttributes": { "侦探": { "hp": 4 }, "医生": { "hp": 9, "medicine": 4 } },
+  "items": [
+    { "id": "medkit", "name": "急救包", "description": "用于为指定角色治疗的有限医疗物资。" },
+    { "id": "flashlight", "name": "手电筒", "description": "用于照明。" }
+  ],
+  "roleInventories": { "侦探": { "flashlight": 1 } },
+  "ruleDefinitions": [
+    {
+      "id": "search_supplies",
+      "name": "搜索物资检定",
+      "text": "行动者投掷一次六面骰，骰点大于或等于4点则成功。成功时行动者体力减少1点，并且行动者获得1个急救包；失败时仅行动者体力减少2点，不获得任何物品。"
+    },
+    {
+      "id": "medical_check",
+      "name": "专业治疗检定",
+      "text": "只有行动者的背包中至少拥有1个急救包才能发起专业治疗检定。行动者投掷一次六面骰，骰点加上行动者自身的医疗属性大于或等于7则成功。成功时从行动者的背包消耗1个急救包，并增加所选目标玩家的生命值4点。失败时仅从行动者背包消耗1个急救包，目标玩家生命值不变。"
+    }
+  ],
+  "kp": {
+    "personality": "沉稳、重视团队协作。",
+    "style": "清晰简短地描述救援行动以及医疗物资的实际使用。",
+    "hostRules": ["只按照本地程序已经确认的检定结果、角色属性及背包状态描述行动。"]
+  },
+  "defaultDifficulty": "normal",
+  "difficultyProfiles": {
+    "easy": { "label": "简单", "hintPolicy": "主动提示相互救援的机会。", "challengePolicy": "明确说明风险。", "failurePolicy": "鼓励团队合作。" },
+    "normal": { "label": "普通", "hintPolicy": "根据调查提供提示。", "challengePolicy": "按剧本执行规则。", "failurePolicy": "描述实际失败后果。" },
+    "hard": { "label": "困难", "hintPolicy": "减少主动提示。", "challengePolicy": "要求玩家明确行动对象。", "failurePolicy": "严谨描述已确定的后果。" }
+  },
+  "startNode": "camp",
+  "nodes": [
+    {
+      "id": "camp", "title": "救援营地", "sceneId": "scene_rescue_camp",
+      "description": "营地可以进行搜索和治疗，急救包数量有限。",
+      "actions": [
+        {
+          "id": "pickup_medkit", "name": "拾取地上的急救包", "aliases": ["捡急救包", "获得急救包", "拾取急救包"],
+          "targetNode": "camp", "result": "行动者把地上的急救包装入个人背包。", "once": true,
+          "effects": [{ "itemId": "medkit", "operation": "gain", "quantity": 1 }]
+        },
+        {
+          "id": "first_aid", "name": "使用急救包简单治疗", "aliases": ["使用急救包", "给队友治疗", "简单治疗"],
+          "targetMode": "player", "targetNode": "camp", "result": "行动者使用一次急救包，为指定角色进行简单治疗。",
+          "requiresItems": [{ "itemId": "medkit", "quantity": 1 }],
+          "requiresAttributes": [{ "attributeId": "hp", "operator": ">=", "value": 1 }],
+          "effects": [
+            { "itemId": "medkit", "operation": "consume", "quantity": 1, "target": "actor" },
+            { "attributeId": "hp", "operation": "add", "value": { "kind": "constant", "value": 2 }, "target": "target" }
+          ]
+        },
+        {
+          "id": "search_crate", "name": "搜索物资箱", "aliases": ["搜索物资", "翻找箱子"],
+          "ruleId": "search_supplies", "targetNode": "camp", "result": "行动者成功搜查物资箱。",
+          "failureNode": "camp", "failureResult": "行动者耗费了体力，但没有搜到物资。", "once": true
+        },
+        {
+          "id": "medical_aid", "name": "进行专业治疗", "aliases": ["专业治疗", "医疗检定"],
+          "targetMode": "player",
+          "ruleId": "medical_check", "targetNode": "camp", "result": "行动者成功为指定角色完成专业治疗。",
+          "failureNode": "camp", "failureResult": "治疗未能奏效。"
+        },
+        {
+          "id": "leave", "name": "结束营地救援", "aliases": ["结束", "离开营地"],
+          "targetNode": "ending", "result": "营地救援阶段结束。"
+        }
+      ]
+    },
+    { "id": "ending", "title": "结局：救援完成", "sceneId": "scene_rescue_ending", "description": "队伍清点物资，并带着当前救援结果继续旅途。", "ending": true }
+  ]
+}

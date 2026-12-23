@@ -1,0 +1,47 @@
+{
+  "id": "sanity_test",
+  "title": "午夜低语（属性比较检定测试）",
+  "world": "调查者在午夜进入一间废弃书房，那里有一面传出低语的古镜。",
+  "openingScene": "调查员和医生站在古镜前，镜面上浮现模糊的影子。",
+  "roles": ["调查员", "医生"],
+  "attributes": [
+    { "id": "san", "name": "精神值", "default": 6, "min": 0, "max": 10 },
+    { "id": "hp", "name": "生命值", "default": 10, "min": 0, "max": 10 }
+  ],
+  "roleAttributes": { "医生": { "san": 8 } },
+  "ruleDefinitions": [
+    {
+      "id": "mirror_check",
+      "name": "精神检定",
+      "text": "行动角色投掷一次十面骰。骰点小于或等于该角色当前精神值时成功，成功没有任何数值变化；否则失败，行动角色的精神值减少3点。"
+    }
+  ],
+  "kp": {
+    "personality": "冷静、克制，带有神秘感。",
+    "style": "简洁、悬疑的恐怖调查叙事。",
+    "hostRules": ["严格等待本地检定结算结果，按已确定的属性和剧情状态叙述。"]
+  },
+  "defaultDifficulty": "normal",
+  "difficultyProfiles": {
+    "easy": { "label": "简单", "hintPolicy": "主动提供调查提示。", "challengePolicy": "明确介绍风险。", "failurePolicy": "提供替代调查方向。" },
+    "normal": { "label": "普通", "hintPolicy": "根据调查行动提示。", "challengePolicy": "正常主持检定。", "failurePolicy": "描述确定的失败后果。" },
+    "hard": { "label": "困难", "hintPolicy": "减少主动提示。", "challengePolicy": "要求明确行动意图。", "failurePolicy": "严格描述已经确定的后果。" }
+  },
+  "startNode": "mirror",
+  "nodes": [
+    {
+      "id": "mirror", "title": "古镜前", "sceneId": "scene_mirror",
+      "description": "古镜倒映着不属于这间房间的影子，低语逐渐清晰。",
+      "actions": [
+        {
+          "id": "inspect_mirror", "name": "直视古镜", "aliases": ["看镜子", "调查古镜", "直视镜子"],
+          "ruleId": "mirror_check",
+          "targetNode": "success", "result": "行动者保持冷静，成功抵挡了低语的侵扰。",
+          "failureNode": "failure", "failureResult": "行动者受到低语的侵扰，心神动摇。"
+        }
+      ]
+    },
+    { "id": "success", "title": "结局：保持清醒", "sceneId": "scene_mirror_success", "description": "行动者从古镜前退开，成功完成调查。", "ending": true },
+    { "id": "failure", "title": "结局：低语侵扰", "sceneId": "scene_mirror_failure", "description": "行动者暂时中止调查，需要休息。", "ending": true }
+  ]
+}

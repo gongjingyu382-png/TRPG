@@ -1,0 +1,70 @@
+{
+  "id": "save_recovery_test",
+  "title": "封存档案（存档与恢复测试）",
+  "world": "侦探与医生调查一座旧档案所，途中需要备好医疗物资、保留证据并打开内室的机关。",
+  "openingScene": "两名调查者来到档案所外的临时营地，守卫正在发放登记铜牌，旁边有备用急救箱。",
+  "roles": ["侦探", "医生"],
+  "attributes": [
+    { "id": "hp", "name": "生命值", "default": 6, "min": 0, "max": 10 },
+    { "id": "strength", "name": "力量", "default": 4, "min": 0, "max": 10 },
+    { "id": "stamina", "name": "体力", "default": 6, "min": 0, "max": 6 }
+  ],
+  "roleAttributes": { "侦探": { "hp": 5 }, "医生": { "strength": 3 } },
+  "items": [
+    { "id": "kit", "name": "急救箱", "ruleText": "每个急救箱有3次主动使用机会，仅能对其他玩家使用。每次目标玩家生命值增加2点，次数用完后该急救箱消失。" },
+    { "id": "tonic", "name": "专注药剂", "ruleText": "只能主动对自己使用一次，给予自己 focus Buff，随后药剂消失。" }
+  ],
+  "roleInventories": { "侦探": { "kit": 1, "tonic": 1 } },
+  "buffDefinitions": [
+    { "id": "focus", "name": "专注", "text": "持有者接下来的2次检定有效力量增加2点，基础力量不变。第2次检定完成后移除，再次获得刷新为2次，不叠加。" }
+  ],
+  "ruleDefinitions": [
+    { "id": "unlock_check", "name": "机关开启检定", "text": "行动者投掷一次六面骰，骰点加上行动者的力量大于或等于8成功。成功时行动者体力减少1点，失败时行动者体力减少2点。" }
+  ],
+  "memory": { "recentTurns": 2, "recallLimit": 6, "entryChars": 600 },
+  "hiddenClues": [
+    { "id": "letter", "title": "密信记载", "content": "密信中写着交接暗号「赤帆-8642」。", "requiresFlags": ["letter_opened"], "requiresVisitedNodes": ["archive"], "protectedTerms": ["赤帆", "8642"] },
+    { "id": "identity", "title": "档案中的真实身份", "content": "内室登记簿中的真实负责人姓名是「江临舟」。", "requiresFlags": ["record_verified"], "requiresVisitedNodes": ["inner"], "protectedTerms": ["江临舟", "临舟"] }
+  ],
+  "kp": {
+    "personality": "沉稳、审慎，尊重玩家选择。",
+    "style": "简洁清晰的悬疑调查叙事。",
+    "hostRules": ["以本地已经确认的属性、物品及调查记录为准，持续保持剧情一致。"]
+  },
+  "defaultDifficulty": "normal",
+  "difficultyProfiles": {
+    "easy": { "label": "简单", "hintPolicy": "主动提示调查方向。", "challengePolicy": "明确行动风险。", "failurePolicy": "鼓励继续调查。" },
+    "normal": { "label": "普通", "hintPolicy": "根据玩家行动回应。", "challengePolicy": "按照剧本主持。", "failurePolicy": "描述已确定的后果。" },
+    "hard": { "label": "困难", "hintPolicy": "减少主动提示。", "challengePolicy": "要求明确行动对象。", "failurePolicy": "保持已经确认的事实。" }
+  },
+  "startNode": "camp",
+  "nodes": [
+    {
+      "id": "camp", "title": "档案所营地", "sceneId": "scene_save_camp", "description": "守卫提供登记铜牌，附近放着备用急救箱。",
+      "actions": [
+        { "id": "receive_tag", "name": "领取登记铜牌", "targetNode": "camp", "result": "守卫交给团队一块登记铜牌，编号是「晨星-5268」。", "once": true },
+        { "id": "pickup_kit", "name": "拾取备用急救箱", "targetNode": "camp", "result": "行动者将备用急救箱收入个人背包。", "once": true,
+          "effects": [{ "itemId": "kit", "operation": "gain", "quantity": 1 }] },
+        { "id": "enter_archive", "name": "进入档案室", "targetNode": "archive", "result": "团队通过走廊来到档案室。" },
+        { "id": "observe_camp", "name": "观察营地", "targetNode": "camp", "result": "营地没有新的异常。" }
+      ]
+    },
+    {
+      "id": "archive", "title": "档案室", "sceneId": "scene_save_archive", "description": "桌上有封密信，内室的门由机关锁住。",
+      "actions": [
+        { "id": "open_letter", "name": "拆阅密信", "targetNode": "archive", "result": "你们拆开密信，取得了交接线索。", "setFlags": ["letter_opened"], "once": true },
+        { "id": "unlock", "name": "开启内室机关", "ruleId": "unlock_check", "targetNode": "inner", "result": "机关顺利开启，调查队进入内室。", "failureNode": "archive", "failureResult": "机关暂时没有开启，调查队可以另作尝试。", "once": false },
+        { "id": "observe_archive", "name": "观察档案室", "targetNode": "archive", "result": "档案室内暂时没有新的证据。" },
+        { "id": "back_to_camp", "name": "返回营地", "targetNode": "camp", "result": "调查队返回营地。" }
+      ]
+    },
+    {
+      "id": "inner", "title": "内室登记簿", "sceneId": "scene_save_inner", "description": "内室有一本需要核对的登记簿。",
+      "actions": [
+        { "id": "verify_record", "name": "核对内室登记簿", "targetNode": "inner", "result": "你们完成登记簿核对，确认了新的身份线索。", "setFlags": ["record_verified"], "once": true },
+        { "id": "finish", "name": "结束调查", "targetNode": "ending", "result": "调查者整理证据后结束行动。" }
+      ]
+    },
+    { "id": "ending", "title": "结局：档案调查完成", "sceneId": "scene_save_ending", "description": "调查队携带当前证据离开档案所。", "ending": true }
+  ]
+}

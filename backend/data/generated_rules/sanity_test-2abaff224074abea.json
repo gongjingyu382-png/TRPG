@@ -1,0 +1,32 @@
+{
+  "sourceFingerprint": "2abaff224074abea03311121c5fcc8af522d87161c285bc91ee8e69ca668f2d0",
+  "rules": [
+    {
+      "id": "mirror_check",
+      "name": "精神检定",
+      "diceSides": 10,
+      "condition": {
+        "left": {
+          "kind": "roll"
+        },
+        "operator": "<=",
+        "right": {
+          "kind": "attribute",
+          "attributeId": "san"
+        }
+      },
+      "onSuccess": [],
+      "onFailure": [
+        {
+          "attributeId": "san",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": -3
+          }
+        }
+      ]
+    }
+  ],
+  "unsupported": []
+}

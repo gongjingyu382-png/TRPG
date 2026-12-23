@@ -1,0 +1,49 @@
+{
+  "sourceFingerprint": "dec9160d7d597ea6e1a93195fb8339dfbfbb9901b6a1d56e6bff3d5f9e93ca0f",
+  "rules": [
+    {
+      "id": "jump_check",
+      "name": "力量跳跃检定",
+      "diceSides": 6,
+      "condition": {
+        "left": {
+          "kind": "calculation",
+          "operator": "+",
+          "left": {
+            "kind": "roll"
+          },
+          "right": {
+            "kind": "attribute",
+            "attributeId": "strength"
+          }
+        },
+        "operator": ">=",
+        "right": {
+          "kind": "constant",
+          "value": 10
+        }
+      },
+      "onSuccess": [
+        {
+          "attributeId": "stamina",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": -2
+          }
+        }
+      ],
+      "onFailure": [
+        {
+          "attributeId": "stamina",
+          "operation": "add",
+          "value": {
+            "kind": "constant",
+            "value": -4
+          }
+        }
+      ]
+    }
+  ],
+  "unsupported": []
+}

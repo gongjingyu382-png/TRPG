@@ -1,0 +1,155 @@
+{
+  "id": "dsl_minimum_test",
+  "title": "精准机关（最小骰点与目标检定）",
+  "world": "玩家测试一种根据目标防御值判定的机关，并记住本轮计算出的最小骰点。",
+  "openingScene": "守卫与旅人站在机关旁，可以对指定玩家执行最小骰点检定。",
+  "roles": [
+    "守卫",
+    "旅人"
+  ],
+  "attributes": [
+    {
+      "id": "hp",
+      "name": "生命值",
+      "default": 10,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "defense",
+      "name": "防御",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    }
+  ],
+  "roleAttributes": {
+    "旅人": {
+      "defense": 3
+    }
+  },
+  "ruleDefinitions": [
+    {
+      "id": "lowest_attack",
+      "name": "最小骰点机关",
+      "text": "行动者投掷两个八面骰。骰点收齐后判定之前，在 prepare 阶段将两骰的最小值写入全局临时变量 lowest。若 lowest 加上所选目标玩家的防御小于或等于6，检定成功，目标玩家生命值减少2；否则失败，无效果。"
+    }
+  ],
+  "eventDefinitions": [
+    {
+      "id": "record_lowest",
+      "name": "记录本次最小点数",
+      "text": "在 action_end 事件时，如果本次行动全局临时变量 lowest 大于0，则将行动者自己的计数器 last_low 设置为该变量的值。"
+    }
+  ],
+  "kp": {
+    "personality": "客观谨慎。",
+    "style": "简要描述实际数值和结果。",
+    "hostRules": [
+      "遵循引擎返回的判定结果。"
+    ]
+  },
+  "defaultDifficulty": "normal",
+  "difficultyProfiles": {
+    "easy": {
+      "label": "简单",
+      "hintPolicy": "提供提示。",
+      "challengePolicy": "说明选择。",
+      "failurePolicy": "允许重试。"
+    },
+    "normal": {
+      "label": "普通",
+      "hintPolicy": "按规则回应。",
+      "challengePolicy": "执行配置。",
+      "failurePolicy": "描述结果。"
+    },
+    "hard": {
+      "label": "困难",
+      "hintPolicy": "减少提示。",
+      "challengePolicy": "严格执行规则。",
+      "failurePolicy": "描述真实后果。"
+    }
+  },
+  "startNode": "arena",
+  "nodes": [
+    {
+      "id": "arena",
+      "title": "精准机关",
+      "sceneId": "scene_min_arena",
+      "description": "选择一个目标玩家后进行检定。",
+      "actions": [
+        {
+          "id": "attack",
+          "name": "指定目标进行机关检定",
+          "targetMode": "player",
+          "ruleId": "lowest_attack",
+          "targetNode": "arena",
+          "result": "机关命中目标。",
+          "failureNode": "arena",
+          "failureResult": "机关没有命中目标。"
+        },
+        {
+          "id": "observe",
+          "name": "观察机关",
+          "targetNode": "arena",
+          "result": "进行了普通观察。",
+          "setFlags": [
+            "npc_trusted"
+          ]
+        },
+        {
+          "id": "leave",
+          "name": "结束试炼",
+          "targetNode": "ending",
+          "result": "试炼结束。"
+        }
+      ],
+      "freeRuleIds": [
+        "lowest_attack"
+      ]
+    },
+    {
+      "id": "ending",
+      "title": "精准试炼结束",
+      "sceneId": "scene_min_ending",
+      "description": "队伍完成测试。",
+      "ending": true
+    }
+  ],
+  "npcs": [
+    {
+      "id": "keeper",
+      "name": "机关看守者",
+      "personality": "审慎，认可认真观察机关的人。",
+      "dialogue": "仔细看看机关，再问我。",
+      "nodeIds": [
+        "arena"
+      ],
+      "knownClues": [
+        "keeper_hint"
+      ],
+      "trustFlags": [
+        "npc_trusted"
+      ],
+      "minTrust": 1
+    }
+  ],
+  "hiddenClues": [
+    {
+      "id": "keeper_hint",
+      "title": "看守者的提示",
+      "content": "备用保险杆的编号是「铜齿-5927」。",
+      "requiresFlags": [
+        "npc_trusted"
+      ],
+      "requiresVisitedNodes": [
+        "arena"
+      ],
+      "protectedTerms": [
+        "铜齿",
+        "5927"
+      ],
+      "revealByNpc": "keeper"
+    }
+  ]
+}
