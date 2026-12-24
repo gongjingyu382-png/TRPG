@@ -105,6 +105,7 @@ B 维护原始剧本和可编辑的完整 JSON，A 提供校验、规则编译�
 | `GET /games/{gameId}` | 无；当前完整游戏状态 |
 | `POST /games/{gameId}/actions` | `playerId`、`actionId` 或 `text`；选目标时传 `targetId` |
 | `POST /games/{gameId}/dice` | `playerId`、`checkId`、`rolls` 数组 |
+| `POST /games/{gameId}/checks/cancel` | 发起角色的 `playerId`、当前 `checkId` |
 | `POST /games/{gameId}/items` | `playerId`、`itemId`（可用具体物品实例 ID）、可选 `targetId` |
 | `POST /games/{gameId}/talk` | `playerId`、`npcId`、`text` |
 | `POST /games/{gameId}/round` | `playerId` |
@@ -154,7 +155,7 @@ B 维护原始剧本和可编辑的完整 JSON，A 提供校验、规则编译�
 每个 HTTP 游戏操作获得递增的 `result.sequence` 和 `result.events`。事件类型包括：
 
 - `node_changed`、`scene_changed`、`game_ended`：剧情及视听切换。
-- `check_requested`、`dice_submitted`、`check_resolved`：骰子 UI、等待提示及成功失败反馈。
+- `check_requested`、`dice_submitted`、`check_resolved`、`check_cancelled` 对应检定发起、投骰、结算及取消。收到取消事件后，按事件中的检定 ID 清除对应的待投提示。
 - `attribute_changed`、`effective_attribute_changed`：属性与有效属性变化，数值通过 `before`、`after` 表示。
 - `inventory_changed`、`item_changed`、`buff_changed`：背包数量、实例次数或 Buff 状态变化。实例 `null` 表示不存在，`unlimited` 表示存在且不限次数。
 - `clue_revealed`、`round_started`：线索 UI、回合提示。
@@ -175,6 +176,8 @@ HTTP 错误具有 `code`、`message`、`detail`，OpenAPI 中定义了响应类�
 | 409 | `pending_intent`、`pending_request`、`pending_narration` | 恢复或取消待处理请求 |
 | 409 | `game_ended`、`module_version_conflict` | 停止当前局修改，或刷新模组详情 |
 | 422 | `validation_error` | 修正请求字段格式 |
+
+如果队友中途离席，发起角色可调用取消检定接口。终端版可输入 `/cancel-check`。已提交骰点会作废，剧情与属性维持取消前的状态。再次选择检定行动时，后端会生成新的检定 ID。
 
 同一局由后端串行修改，团队中的状态同步依赖最新 revision。若网络超时导致无法收到响应，先读取 `GET /games/{id}`、`events`，确认是否已提交。若重发原请求，保留原 `expectedRevision`；已提交的版本会被拒绝，待投骰玩家及检定 ID 另外校验。
 

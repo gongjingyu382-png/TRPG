@@ -161,7 +161,7 @@ class CheckResult(BaseModel):
 
 EventKind = Literal["node_changed", "scene_changed", "attribute_changed", "effective_attribute_changed",
                   "inventory_changed", "item_changed", "buff_changed", "clue_revealed", "round_started",
-                  "check_requested", "dice_submitted", "check_resolved", "game_ended"]
+                  "check_requested", "dice_submitted", "check_resolved", "check_cancelled", "game_ended"]
 
 
 class GameEvent(BaseModel):

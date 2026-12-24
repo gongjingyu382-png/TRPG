@@ -57,8 +57,11 @@ class ClueManager:
                 revealed.append(clue)
         return tuple(revealed)
 
+    def revealed_clues(self) -> list[HiddenClue]:
+        return [clue for clue in self.clues.values() if clue.id in self.revealed_ids]
+
     def public_clues(self) -> str:
-        lines = [f"{clue.title}：{clue.content}" for clue in self.clues.values() if clue.id in self.revealed_ids]
+        lines = [f"{clue.title}：{clue.content}" for clue in self.revealed_clues()]
         return "\n".join(lines) or "暂无已经公开的隐藏线索。"
 
     def _locked_spans(self, text: str) -> list[tuple[int, int]]:

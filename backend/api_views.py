@@ -187,6 +187,8 @@ def game_events(before: dict, after: dict, check: CheckResult | None) -> list[Ga
                   for player, values in rolls.items() if player not in previous_rolls)
     if check:
         events.append(GameEvent(kind="check_resolved", entityId=check.id, playerId=check.actorId, after=check.success))
+    elif old_check and not new_check:
+        events.append(GameEvent(kind="check_cancelled", entityId=old_check["id"], playerId=old_check["actorId"]))
     if after["node"]["ending"] and not before["node"]["ending"]:
         events.append(GameEvent(kind="game_ended", entityId=after["node"]["id"]))
     return events

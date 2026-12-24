@@ -172,3 +172,29 @@ def test_openapi_has_typed_responses_and_error_codes(tmp_path):
     assert "ModuleConfig" in spec["components"]["schemas"]
     error = c.post("/games", json={"moduleId": "ruins_001", "offline": True, "selectedRoleIds": []})
     assert error.status_code == 422 and error.json()["code"] == "validation_error"
+
+
+def test_partial_team_check_can_be_cancelled_and_restarted(tmp_path):
+    store = SaveStore(tmp_path / "cancelled.sqlite3")
+    c = TestClient(create_app(store))
+    opening = c.post("/games", json={"moduleId": "general_rules_test", "offline": True}).json()
+    state = post(c, opening, "actions", playerId="p1", actionId="test_team")
+    check_id = state["pendingCheck"]["id"]
+    state = post(c, state, "dice", playerId="p2", checkId=check_id, rolls=[4])
+    c = TestClient(create_app(store))
+    url = f"/games/{state['gameId']}"
+    state = c.get(url).json()
+    post(c, state, "checks/cancel", status=400, playerId="p2", checkId=check_id)
+    post(c, state, "checks/cancel", status=400, playerId="p1", checkId="stale")
+    state = post(c, state, "checks/cancel", playerId="p1", checkId=check_id)
+    assert state["phase"] == "ready" and state["pendingCheck"] is None and state["lastCheck"] is None
+    assert state["players"] == opening["players"] and state["node"] == opening["node"]
+    event = state["result"]["events"][0]
+    assert (event["kind"], event["entityId"]) == ("check_cancelled", check_id)
+    assert c.get(f"{url}/events").json()["operations"][-1]["events"][0]["kind"] == "check_cancelled"
+    state = c.get(url).json()
+    assert state["pendingCheck"] is None
+    state = post(c, state, "actions", playerId="p1", actionId="test_team")
+    assert state["pendingCheck"]["id"] != check_id
+    assert state["pendingCheck"]["submitted"] == {}
+    post(c, state, "dice", status=400, playerId="p1", checkId=check_id, rolls=[5])

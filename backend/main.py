@@ -185,6 +185,9 @@ def infer_decision(client: OpenAI, model: str, story: StoryManager, text: str,
     facts = {"scene": story.current_node.description, "actions": choices, "playerText": text,
              "playerId": player_id, "targetId": target_id,
              "players": [{"id": p.id, "role": p.role} for p in story.players.players.values()],
+             "confirmedFacts": list(dict.fromkeys(story.flag_facts.values())),
+             "revealedClues": [{"id": clue.id, "title": clue.title, "content": clue.content}
+                               for clue in story.clues.revealed_clues()],
              "recentDiscussion": story.memory.recent_messages()[-6:]}
     public_facts = redact_data(facts, story.public_text)
     messages = [{"role": "system", "content": (
@@ -242,6 +245,7 @@ def show_node(story: StoryManager) -> None:
         if check.rolls:
             print(story.public_text("已提交：" + '、'.join(f"{story.players.players[key].role} {list(values)}" for key, values in check.rolls.items())))
         print(story.public_text(f"待投骰：{story.players.players[check.next_roller].role}。请输入 {check.rule.dice_count} 个 1 至 {check.dice_sides} 的骰点，多个数字以空格或逗号分隔，使用 玩家ID：骰点 提交。"))
+        print("发起角色可输入 /cancel-check 取消未结算的检定。")
         return
 
     print("当前可以尝试的剧情行动：")
@@ -571,6 +575,16 @@ def run_game(
             continue
         if session is not None and session.pending_intent and not text.startswith("/"):
             print("请先 /retry 恢复或 /cancel-intent 取消待识别行动。")
+            continue
+
+        if text.casefold() == "/cancel-check":
+            if pending is None:
+                print("当前没有待结算的检定。")
+                continue
+            result = story.cancel_check(pending.id, pending.actor_id)
+            narrate_turn(None, model, system_prompt, story, text, result.message, result,
+                         session, player_id=pending.actor_id)
+            show_node(story)
             continue
 
         if text.casefold() == "/actions":

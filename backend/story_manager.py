@@ -288,6 +288,15 @@ class StoryManager:
         self._record_action(player, recipient, action, message, source_node=source_node)
         return ActionResult(message, True)
 
+    def cancel_check(self, check_id: str, actor: str) -> ActionResult:
+        check = self.pending_check
+        if check is None or check.id != check_id:
+            raise ValueError("该检定已结束或不是当前检定。")
+        if check.actor_id != actor:
+            raise ValueError("请由发起检定的角色取消。")
+        self.rules.pending_check = None
+        return ActionResult("已取消本次检定。此前提交的骰点已作废，可以重新选择行动。", True)
+
     @atomic_events
     def resolve_check(self, check_id: str, dice_result: int | list[int] | tuple[int, ...], actor: str | None = None) -> ActionResult:
         pending = self.pending_check

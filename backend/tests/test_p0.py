@@ -303,3 +303,28 @@ def test_narration_review_timeout_preserves_settlement(tmp_path, monkeypatch):
     s = post(c, s, "mode", offline=True)
     s = post(c, s, "talk", playerId="p2", npcId="keeper", text="Can you repeat your advice?")
     assert len(s["clues"]) == 1 and "已公开线索" not in s["result"]["message"]
+
+
+def test_intent_receives_revealed_clues_even_after_unrelated_turns_and_reload(tmp_path, monkeypatch):
+    story = load("dsl_minimum_test")
+    clue = story.module.hidden_clues[0]
+    requests = []
+
+    def capture(client, model, messages, **kwargs):
+        requests.append(json.loads(messages[-1]["content"]))
+        return '{"actionId":null,"clarification":"intent"}'
+
+    monkeypatch.setattr("main.request_narration", capture)
+    infer_decision(object(), "test", story, "我想确认这件事", "p1")
+    assert requests[-1]["revealedClues"] == []
+    assert clue.protected_terms[0] not in json.dumps(requests[-1], ensure_ascii=False)
+    story.apply_action("observe", "p1")
+    story.talk_npc("p1", "keeper", "Question")
+    for _ in range(20):
+        story.memory.record_turn("天气如何", "仍在下雨", player_id="p1")
+    store = SaveStore(tmp_path / "clue.sqlite3")
+    SaveSession(story, "normal", store, "clue").save()
+    story = SaveSession.load(store, "clue").story
+    infer_decision(object(), "test", story, "我想确认这件事", "p1")
+    assert requests[-1]["revealedClues"] == [{"id": clue.id, "title": clue.title, "content": clue.content}]
+    assert requests[-1]["confirmedFacts"]

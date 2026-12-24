@@ -90,8 +90,11 @@ class ActionRequest(PlayerRequest):
         return self
 
 
-class DiceRequest(PlayerRequest):
+class CheckRequest(PlayerRequest):
     check_id: str = Field(alias="checkId")
+
+
+class DiceRequest(CheckRequest):
     rolls: list[Annotated[int, Field(strict=True, ge=1, le=100)]] = Field(min_length=1, max_length=20)
 
 
@@ -204,7 +207,7 @@ def create_app(store: SaveStore | None = None, *, modules: Path = MODULES, clien
         state["result"] = recorded
         return state
 
-    def mutate(game_id, request, operation, *, kind, **references):
+    def mutate(game_id, request, operation, *, kind, local=False, **references):
         with game_lock(game_id):
             session = load(game_id, request)
             if session.pending_intent:
@@ -214,7 +217,8 @@ def create_app(store: SaveStore | None = None, *, modules: Path = MODULES, clien
             if session.story.current_node.ending:
                 raise ApiError(409, "game_ended", "游戏已结束。")
             try:
-                with game_client(session) as (client, model):
+                context = nullcontext((None, "")) if local else game_client(session)
+                with context as (client, model):
                     before = game_state(session)
                     text, result = operation(session.story, client, model)
                     return complete(session, text, result, client, model, before=before, operation=kind, player_id=request.player_id, **references)
@@ -494,6 +498,11 @@ def create_app(store: SaveStore | None = None, *, modules: Path = MODULES, clien
     def dice(game_id: str, request: DiceRequest):
         return mutate(game_id, request, lambda story, client, model: (
             f"{request.player_id} 投骰 {request.rolls}", story.resolve_check(request.check_id, request.rolls, request.player_id)), kind="dice")
+
+    @app.post("/games/{game_id}/checks/cancel", response_model=GameStateResponse, response_model_exclude_unset=True)
+    def cancel_check(game_id: str, request: CheckRequest):
+        return mutate(game_id, request, lambda story, client, model: (
+            "取消检定", story.cancel_check(request.check_id, request.player_id)), kind="cancel_check", local=True)
 
     @app.post("/games/{game_id}/items", response_model=GameStateResponse, response_model_exclude_unset=True)
     def item(game_id: str, request: ItemRequest):
