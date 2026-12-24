@@ -46,18 +46,24 @@ class PlayerState:
 
 
 class PlayerManager:
-    def __init__(self, module: ModuleConfig):
+    def __init__(self, module: ModuleConfig, selected_roles: list[str] | None = None):
         self.attribute_definitions = {attribute.id: attribute for attribute in module.attributes}
         self.item_definitions = {item.id: item for item in module.items}
         defaults = {attribute.id: attribute.default for attribute in module.attributes}
+        selected = module.roles if selected_roles is None else selected_roles
+        role_ids = {role: f"p{index}" for index, role in enumerate(module.roles, start=1)}
         self.players = {
-            f"p{index}": PlayerState(
-                id=f"p{index}", role=role,
+            role_ids[role]: PlayerState(
+                id=role_ids[role], role=role,
                 attributes={**defaults, **module.role_attributes.get(role, {})},
                 inventory={item: count for item, count in module.role_inventories.get(role, {}).items() if count},
             )
-            for index, role in enumerate(module.roles, start=1)
+            for role in selected
         }
+
+    @property
+    def first_id(self) -> str:
+        return next(iter(self.players))
 
     def find(self, identifier: str) -> PlayerState | None:
         return self.players.get(identifier) or next((player for player in self.players.values() if player.role == identifier), None)

@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from rule_schema import AttributeDefinition, AttributeRequirement, Effect, ItemDefinition, ItemRequirement, NaturalRule
 from item_schema import BuffGrant
 from clue_manager import HiddenClue
@@ -12,32 +12,36 @@ DIFFICULTIES: tuple[Difficulty, ...] = ("easy", "normal", "hard")
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
-class KPConfig(BaseModel):
+class ModuleModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class KPConfig(ModuleModel):
     personality: Text
     style: Text
     host_rules: list[Text] = Field(alias="hostRules", min_length=1)
 
 
-class DifficultyProfile(BaseModel):
+class DifficultyProfile(ModuleModel):
     label: Text
     hint_policy: Text = Field(alias="hintPolicy")
     challenge_policy: Text = Field(alias="challengePolicy")
     failure_policy: Text = Field(alias="failurePolicy")
 
 
-class DifficultyProfiles(BaseModel):
+class DifficultyProfiles(ModuleModel):
     easy: DifficultyProfile
     normal: DifficultyProfile
     hard: DifficultyProfile
 
 
-class MemoryConfig(BaseModel):
+class MemoryConfig(ModuleModel):
     recent_turns: int = Field(alias="recentTurns", default=4, ge=1, le=20, strict=True)
     recall_limit: int = Field(alias="recallLimit", default=6, ge=1, le=20, strict=True)
     entry_chars: int = Field(alias="entryChars", default=600, ge=100, le=2000, strict=True)
 
 
-class DiceCheck(BaseModel):
+class DiceCheck(ModuleModel):
     name: Text
     dice_sides: int = Field(alias="diceSides", strict=True)
     difficulty: int = Field(ge=1, strict=True)
@@ -54,14 +58,14 @@ class DiceCheck(BaseModel):
         return self
 
 
-class OutcomeRoute(BaseModel):
+class OutcomeRoute(ModuleModel):
     target_node: Text = Field(alias="targetNode")
     result: Text
     set_flags: list[Text] = Field(alias="setFlags", default_factory=list)
     grant_buffs: list[BuffGrant] = Field(alias="grantBuffs", default_factory=list)
 
 
-class StoryAction(BaseModel):
+class StoryAction(ModuleModel):
     id: Text
     name: Text
     aliases: list[Text] = Field(default_factory=list)
@@ -116,7 +120,7 @@ class StoryAction(BaseModel):
         return (self.target_node,)
 
 
-class NPCConfig(BaseModel):
+class NPCConfig(ModuleModel):
     id: Text
     name: Text
     personality: Text
@@ -127,7 +131,7 @@ class NPCConfig(BaseModel):
     min_trust: int = Field(alias="minTrust", default=0, ge=0, strict=True)
 
 
-class StoryNode(BaseModel):
+class StoryNode(ModuleModel):
     id: Text
     title: Text
     scene_id: Text = Field(alias="sceneId")
@@ -137,12 +141,26 @@ class StoryNode(BaseModel):
     free_rule_ids: list[Text] = Field(alias="freeRuleIds", default_factory=list)
 
 
-class ModuleConfig(BaseModel):
+class ResourceMappings(ModuleModel):
+    scenes: dict[Text, Text] = Field(default_factory=dict)
+    roles: dict[Text, Text] = Field(default_factory=dict)
+    items: dict[Text, Text] = Field(default_factory=dict)
+    npcs: dict[Text, Text] = Field(default_factory=dict)
+    buffs: dict[Text, Text] = Field(default_factory=dict)
+    effects: dict[Text, Text] = Field(default_factory=dict)
+
+
+class ModuleConfig(ModuleModel):
     id: Text
     title: Text
     world: Text
     opening_scene: Text = Field(alias="openingScene")
     roles: list[Text] = Field(min_length=1)
+    module_version: Text = Field(alias="moduleVersion", default="1")
+    min_players: int | None = Field(alias="minPlayers", default=None, ge=1, strict=True)
+    max_players: int | None = Field(alias="maxPlayers", default=None, ge=1, strict=True)
+    role_descriptions: dict[Text, str] = Field(alias="roleDescriptions", default_factory=dict)
+    resources: ResourceMappings = Field(default_factory=ResourceMappings)
     kp: KPConfig
     default_difficulty: Difficulty = Field(alias="defaultDifficulty")
     difficulty_profiles: DifficultyProfiles = Field(alias="difficultyProfiles")
@@ -160,6 +178,31 @@ class ModuleConfig(BaseModel):
     npcs: list[NPCConfig] = Field(default_factory=list)
     round_policy: Literal["party_actions", "manual"] = Field(alias="roundPolicy", default="party_actions")
 
+    @property
+    def player_bounds(self) -> tuple[int, int]:
+        return self.min_players or len(self.roles), self.max_players or len(self.roles)
+
+    def select_roles(self, roles: list[str] | None = None) -> list[str]:
+        minimum, maximum = self.player_bounds
+        selected = list(self.roles[:maximum] if roles is None else roles)
+        if not minimum <= len(selected) <= maximum or len(set(selected)) != len(selected) or set(selected) - set(self.roles):
+            raise ValueError(f"请选择 {minimum} 至 {maximum} 个不重复的已定义角色。")
+        return selected
+
+    def ending_issues(self) -> list[str]:
+        if not self.nodes:
+            return ["模组尚未定义可完成的剧情节点。"]
+        can_finish = {node.id for node in self.nodes if node.ending}
+        if not can_finish:
+            return ["模组缺少结局节点。"]
+        while True:
+            extended = can_finish | {node.id for node in self.nodes if any(
+                target in can_finish for action in node.actions for target in action.target_nodes)}
+            if extended == can_finish:
+                break
+            can_finish = extended
+        return [f"节点 {node.id} 无法到达任何结局。" for node in self.nodes if node.id not in can_finish]
+
     @model_validator(mode="after")
     def validate_graph(self) -> "ModuleConfig":
         definitions = {attribute.id: attribute for attribute in self.attributes}
@@ -167,6 +210,17 @@ class ModuleConfig(BaseModel):
             raise ValueError("剧本存在重复属性 ID。")
         if len(set(self.roles)) != len(self.roles):
             raise ValueError("剧本存在重复角色名称。")
+        minimum, maximum = self.player_bounds
+        if not 1 <= minimum <= maximum <= len(self.roles):
+            raise ValueError("minPlayers/maxPlayers 必须在角色数量范围内。")
+        if set(self.role_descriptions) - set(self.roles):
+            raise ValueError("角色简介引用了未知角色。")
+        resource_ids = {"scenes": {node.scene_id for node in self.nodes} or {"opening"},
+                        "roles": set(self.roles), "items": {item.id for item in self.items},
+                        "npcs": {npc.id for npc in self.npcs}, "buffs": {buff.id for buff in self.buff_definitions}}
+        for kind, identifiers in resource_ids.items():
+            if set(getattr(self.resources, kind)) - identifiers:
+                raise ValueError(f"resources.{kind} 引用了未定义 ID。")
         items = {item.id: item for item in self.items}
         if len(items) != len(self.items):
             raise ValueError("剧本存在重复物品 ID。")
@@ -248,8 +302,8 @@ class ModuleConfig(BaseModel):
                 if action.reward_id:
                     if shared_rewards.setdefault(action.reward_id, action.reward_policy) != action.reward_policy:
                         raise ValueError("同一奖励 ID 的领取范围必须一致。")
-                if action.id.startswith("free_check:"):
-                    raise ValueError("行动 ID 不可使用保留前缀 free_check:。")
+                if action.id.startswith(("free_check:", "talk:", "use:")):
+                    raise ValueError("行动 ID 不可使用保留前缀 free_check:、talk:、use:。")
                 if set(action.requires_flags) - available_flags:
                     raise ValueError(f"行动 {action.id} 引用了未定义的剧情标记。")
                 for route in action.outcomes.values():
@@ -296,9 +350,9 @@ def load_module(path: Path) -> ModuleConfig:
     return ModuleConfig.model_validate_json(path.read_text(encoding="utf-8-sig"))
 
 
-def build_system_prompt(module: ModuleConfig, difficulty: Difficulty) -> str:
+def build_system_prompt(module: ModuleConfig, difficulty: Difficulty, active_roles: list[str] | None = None) -> str:
     profile = getattr(module.difficulty_profiles, difficulty)
-    roles = "、".join(module.roles)
+    roles = "、".join(active_roles or module.roles)
     host_rules = "\n".join(
         f"{index}. {rule}" for index, rule in enumerate(module.kp.host_rules, start=1)
     )

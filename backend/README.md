@@ -1,5 +1,7 @@
 # TRPG 后端（A 部分）
 
+与 B、C 开发人员联调时，请优先阅读 [模块联调接口规范](INTEGRATION.md)。HTTP API 已更新至 1.1，包含模组校验和发布、选角、类型化响应、按操作编号获取结构化事件等接口。
+
 Python 后端负责剧本配置、AI 规则编译、多人角色、骰点结算、NPC 对话、主持叙事和 SQLite 存档。命令行与 HTTP 接口使用同一套游戏状态及规则引擎。
 
 ## 启动与测试
@@ -38,7 +40,7 @@ HTTP 服务启动后，可在 [接口文档](http://127.0.0.1:8000/docs) 直接�
 | `POST /games/{gameId}/resume` | `{"expectedRevision":3}` |
 | `POST /games/{gameId}/save` | `{"expectedRevision":3,"slot":"backup"}` |
 
-`POST /games` 也支持直接传入 `module` JSON 对象（代替 `moduleId`），供剧本编辑器集成。模块内的规则 ID 和节点引用需先符合配置格式。
+`POST /games` 也支持直接传入 `module` JSON 对象（代替 `moduleId`），供剧本编辑器集成。模块内的规则 ID 和节点引用需先符合配置格式。新增 `selectedRoleIds`（选角顺序对应座位）及 `moduleVersion`（避免选择时模组被更新）。完整字段、模组 JSON Schema 与事件重放方式见联调接口规范。
 
 响应包含当前节点、角色属性与背包、可选行动、场景内 NPC、公开线索、游戏版本和最近的 KP 回复。行动响应的 `result.message` 是本地结算记录，`lastNarration` 是叙事文字。前端应优先使用 `result.check`、`players`、`node` 和 `pendingCheck` 等结构化状态。
 

@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from api_contract import OperationResult
 from item_schema import ParsedLifecycle
 from kp_config import Difficulty, ModuleConfig
 from memory_manager import MemoryEvent, MemoryTurn
@@ -54,6 +55,7 @@ class GameSnapshot(BaseModel):
     visited_nodes: set[str]
     revealed_clues: set[str]
     players: list[PlayerState]
+    selected_roles: list[str] | None = None
     memory_turns: list[MemoryTurn]
     memory_events: list[MemoryEvent]
     pending_check: PendingCheck | None = None
@@ -62,23 +64,24 @@ class GameSnapshot(BaseModel):
     retry_narration: NarrationJob | None = None
     rule_state: RuleState = Field(default_factory=RuleState)
     ai_paused: bool = False
+    operation_results: list[OperationResult] = Field(default_factory=list)
 
     @classmethod
     def capture(cls, story: StoryManager, difficulty: Difficulty, pending: NarrationJob | None = None,
-                retry: NarrationJob | None = None, ai_paused: bool = False, intent: IntentJob | None = None) -> "GameSnapshot":
+                retry: NarrationJob | None = None, ai_paused: bool = False, intent: IntentJob | None = None, operations: list[OperationResult] | None = None) -> "GameSnapshot":
         return cls(
             module=story.module, difficulty=difficulty, compiled_rules=story.compiled_rules,
             lifecycle=story.lifecycle, current_node_id=story.current_node_id,
             flag_facts=story.flag_facts, completed_once=story.completed_once, reward_claims=story.reward_claims,
             visited_nodes=story.clues.visited_nodes, revealed_clues=story.clues.revealed_ids,
-            players=list(story.players.players.values()), memory_turns=story.memory.turns,
+            players=list(story.players.players.values()), selected_roles=story.selected_roles, memory_turns=story.memory.turns,
             memory_events=story.memory.events, pending_check=story.pending_check,
             pending_narration=pending, retry_narration=retry, pending_intent=intent,
-            rule_state=story.rules.state, ai_paused=ai_paused,
+            rule_state=story.rules.state, ai_paused=ai_paused, operation_results=operations or [],
         )
 
     def restore(self) -> StoryManager:
-        story = StoryManager(self.module, self.compiled_rules, self.lifecycle, initialize=False)
+        story = StoryManager(self.module, self.compiled_rules, self.lifecycle, initialize=False, selected_roles=self.selected_roles)
         if self.current_node_id not in story.nodes or self.current_node_id not in self.visited_nodes:
             raise ValueError("存档的当前剧情节点无效。")
         if self.visited_nodes - set(story.nodes):
@@ -168,6 +171,8 @@ class GameSnapshot(BaseModel):
             raise ValueError("存档的待回复叙事与记忆进度不一致。")
         if self.retry_narration and self.retry_narration.turn_index != len(self.memory_turns) - 1:
             raise ValueError("存档的可重试叙事与记忆进度不一致。")
+        if any(result.sequence != index for index, result in enumerate(self.operation_results, start=1)):
+            raise ValueError("存档中的操作事件编号不连续。")
         return story
 
     def _validate_players(self, story: StoryManager) -> None:
@@ -309,6 +314,7 @@ class SaveSession:
         self.pending_intent: IntentJob | None = None
         self.retry_narration: NarrationJob | None = None
         self.ai_paused = False
+        self.operation_results: list[OperationResult] = []
 
     @classmethod
     def load(cls, store: SaveStore, slot: str) -> "SaveSession":
@@ -319,10 +325,11 @@ class SaveSession:
         session.pending_intent = snapshot.pending_intent
         session.retry_narration = snapshot.retry_narration
         session.ai_paused = snapshot.ai_paused
+        session.operation_results = list(snapshot.operation_results)
         return session
 
     def save(self, copy_slot: str | None = None) -> None:
-        snapshot = GameSnapshot.capture(self.story, self.difficulty, self.pending_narration, self.retry_narration, self.ai_paused, self.pending_intent)
+        snapshot = GameSnapshot.capture(self.story, self.difficulty, self.pending_narration, self.retry_narration, self.ai_paused, self.pending_intent, self.operation_results)
         if copy_slot is not None and copy_slot != self.slot:
             self.store.write(copy_slot, snapshot, None)
         else:

@@ -1,6 +1,6 @@
 import unicodedata
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rule_schema import Text
 
@@ -10,6 +10,7 @@ def normalized_text(text: str) -> str:
 
 
 class HiddenClue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     id: Text
     title: Text
     content: Text

@@ -431,7 +431,7 @@ def retry_saved_narration(client: OpenAI, model: str, system_prompt: str, sessio
 
 
 def player_identifier(story: StoryManager, actor: str) -> str | None:
-    player = story.players.find("p1" if actor == "队伍" else actor)
+    player = story.players.find(story.players.first_id if actor == "队伍" else actor)
     return player.id if player else None
 
 
@@ -471,7 +471,7 @@ def run_game(
 ) -> int:
     profile = getattr(module.difficulty_profiles, difficulty)
     story = session.story if session is not None else StoryManager(module, compiled_rules, lifecycle)
-    system_prompt = build_system_prompt(module, difficulty)
+    system_prompt = build_system_prompt(module, difficulty, story.selected_roles)
 
     print(story.public_text(f"\n{'继续跑团' if resumed else '开始跑团'}：{module.title}"))
     if session is not None:
@@ -479,7 +479,7 @@ def run_game(
     print(story.public_text(f"当前难度：{profile.label}"))
     print(story.public_text(f"KP 性格：{module.kp.personality}"))
     print(story.public_text(f"KP 风格：{module.kp.style}"))
-    print(story.public_text(f"角色：{'、'.join(module.roles)}"))
+    print(story.public_text(f"角色：{'、'.join(story.selected_roles)}"))
     print(f"当前玩家：\n{story.attribute_status()}")
     if not resumed and story.initial_lifecycle.messages:
         print(story.public_text("[系统] " + " ".join(story.initial_lifecycle.messages)))
@@ -513,7 +513,7 @@ def run_game(
                 print("[系统] 上一轮有本地代替的 AI 回复，可输入 /retry 重新生成。")
     show_node(story)
     example_action = story.current_actions[0].name if story.current_actions else "观察周围"
-    print(story.public_text(f"\n输入行动编号、行动名称或自由描述（例如：{module.roles[0]}：{example_action}）。"))
+    print(story.public_text(f"\n输入行动编号、行动名称或自由描述（例如：{story.selected_roles[0]}：{example_action}）。"))
     print("输入 /actions 查看行动，/status 查看属性和背包，/history 查看行动记录，/memory 查看记忆，/clues 查看已公开线索，/exit 结束跑团。")
     print("可以用 玩家ID：行动编号 指定行动者，用 -> 玩家ID 指定行动目标。")
     print("主动道具可使用 /use 玩家ID 物品ID -> 目标ID（对自己使用可省略目标）。")
@@ -717,13 +717,13 @@ def run_game(
             else:
                 actor, _ = story.split_actor(action_text)
                 if action_id.startswith("talk:"):
-                    result = story.talk_npc("p1" if actor == "队伍" else actor, action_id.partition(":")[2], intent)
+                    result = story.talk_npc(story.players.first_id if actor == "队伍" else actor, action_id.partition(":")[2], intent)
                     narrate_turn(client, model, system_prompt, story, intent, result.message, result, session, player_id=player_id)
                     show_node(story)
                     continue
                 selected = story.lookup_action(action_id)
                 if selected.id.startswith("free_check:") and target is None:
-                    target = "p1" if actor == "队伍" else actor
+                    target = story.players.first_id if actor == "队伍" else actor
                 if selected.target_mode == "player" and target is None:
                     print(story.public_text("可选目标：" + "、".join(f"{player.id} {player.role}" for player in story.players.players.values())))
                     target = input("目标玩家（直接回车取消） > ").strip()

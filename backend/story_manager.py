@@ -44,7 +44,7 @@ class StoryManager:
     """本局剧情进度的唯一修改入口。"""
 
     def __init__(self, module: ModuleConfig, compiled_rules: dict[str, CompiledRule] | None = None,
-                 lifecycle: ParsedLifecycle | None = None, *, initialize: bool = True):
+                 lifecycle: ParsedLifecycle | None = None, *, initialize: bool = True, selected_roles: list[str] | None = None):
         self.module = module
         self.compiled_rules = compiled_rules or {}
         if set(self.compiled_rules) != {rule.id for rule in (*module.rule_definitions, *module.event_definitions)}:
@@ -52,7 +52,8 @@ class StoryManager:
         if any(not isinstance(self.compiled_rules[rule.id], ExecutableRule) for rule in module.rule_definitions) or any(not isinstance(self.compiled_rules[rule.id], EventRule) for rule in module.event_definitions):
             raise ValueError("检定规则和事件规则的类型不匹配。")
         self.event_rules = [self.compiled_rules[rule.id] for rule in module.event_definitions]
-        self.players = PlayerManager(module)
+        self.selected_roles = module.select_roles(selected_roles)
+        self.players = PlayerManager(module, self.selected_roles)
         lifecycle = lifecycle or ParsedLifecycle(items=[], buffs=[], unsupported=[])
         self.lifecycle = lifecycle
         validate_lifecycle(module, lifecycle)
@@ -93,7 +94,7 @@ class StoryManager:
             self.memory.record_event(self.public_text(self.current_node.title), self._reveal_message(self.initial_clues), node_id=self.current_node_id)
         self.initial_rule_message = ""
         if initialize:
-            context = self.rules.context("p1", "p1")
+            context = self.rules.context(self.players.first_id, self.players.first_id)
             self.initial_rule_message = self._emit_event("scene_enter", context)
             self.rules.state = context.state
             if self.initial_rule_message:
@@ -189,6 +190,63 @@ class StoryManager:
     def reward_claimed(self, action: StoryAction, actor_id: str) -> bool:
         return self.reward_key(action, actor_id) in self.reward_claims
 
+    def action_block_reason(self, action: StoryAction, actor: str, target: str | None = None) -> str | None:
+        if self.current_node.ending:
+            return "游戏已结束。"
+        if self.pending_check:
+            return "请先完成当前检定。"
+        if action.once and (self.current_node_id, action.id) in self.completed_once:
+            return "该一次性行动已经完成，不能重复执行。"
+        if not set(action.requires_flags).issubset(self.flags):
+            return self.public_text(action.blocked_message)
+
+        player = self.players.find(self.players.first_id if actor == "队伍" else actor)
+        if player is None:
+            return "该行动所指定的角色不存在。"
+        if self.reward_claimed(action, player.id):
+            return "此奖励已领取，不能重复执行该奖励行动。"
+        if action.target_mode == "player" and target is None:
+            return "该行动需要指定目标玩家。"
+        recipient = self.players.find(target) if target else player
+        if recipient is None:
+            return "目标角色不存在。"
+        if action.target_mode == "self" and recipient.id != player.id:
+            return "该行动只能对行动者自身执行。"
+
+        rule = action.check if action.rule_id is None else self.compiled_rules[action.rule_id]
+        requirements = [*action.requires_items, *(rule.requires_items if isinstance(rule, ExecutableRule) else [])]
+        for requirement in requirements:
+            owner = player if requirement.target == "actor" else recipient
+            if owner.inventory.get(requirement.item_id, 0) < requirement.quantity:
+                return f"{owner.role}缺少所需物品：{self.item_definitions[requirement.item_id].name}×{requirement.quantity}。"
+        attribute_requirements = [*action.requires_attributes, *(rule.requires_attributes if isinstance(rule, ExecutableRule) else [])]
+        for requirement in attribute_requirements:
+            owner = player if requirement.target == "actor" else recipient
+            value = owner.attributes[requirement.attribute_id]
+            if not COMPARISONS[requirement.operator](value, requirement.value):
+                return f"{owner.role}的{self.attribute_definitions[requirement.attribute_id].name}未满足 {requirement.operator} {requirement.value}。"
+
+        try:
+            if isinstance(rule, ExecutableRule) and rule.branches:
+                alternatives = [[*branch.effects, *(action.effects if branch.success else [])] for branch in rule.branches]
+            else:
+                alternatives = [[*rule.on_success, *action.effects], rule.on_failure] if isinstance(rule, ExecutableRule) else [action.effects]
+            for effects in alternatives:
+                plan_effects([effect for effect in effects if isinstance(effect, ItemEffect)], None, player, recipient,
+                             self.attribute_definitions, self.item_definitions, all_players=self.players.players)
+        except ValueError as error:
+            return self.public_text(str(error))
+        return None
+
+    def round_participation(self) -> tuple[set[str], set[str]]:
+        acted = set()
+        for event in reversed(self.rules.state.history):
+            if event.event == "round_start":
+                break
+            if event.event == "action_end":
+                acted.update((event.actor_id, *event.rolls))
+        return acted, set(self.players.players) - acted
+
     @atomic_events
     def apply_action(self, action_id: str, actor: str = "队伍", target: str | None = None) -> ActionResult:
         if self.pending_check is not None:
@@ -198,47 +256,15 @@ class StoryManager:
         if action is None:
             return ActionResult("当前节点没有这个行动。", False)
 
-        if action.once and (self.current_node_id, action.id) in self.completed_once:
-            return ActionResult("该一次性行动已经完成，不能重复执行。", False)
-        if not set(action.requires_flags).issubset(self.flags):
-            return ActionResult(self.public_text(action.blocked_message), False)
-
-        player = self.players.find("p1" if actor == "队伍" else actor)
-        if player is None:
-            return ActionResult("该行动所指定的角色不存在。", False)
-        if self.reward_claimed(action, player.id):
-            return ActionResult("此奖励已领取，不能重复执行该奖励行动。", False)
-        if action.target_mode == "player" and target is None:
-            return ActionResult("该行动需要指定目标玩家。", False)
+        reason = self.action_block_reason(action, actor, target)
+        if reason is not None:
+            return ActionResult(reason, False)
+        player = self.players.find(self.players.first_id if actor == "队伍" else actor)
         recipient = self.players.find(target) if target else player
-        if recipient is None:
-            return ActionResult("目标角色不存在。", False)
-        if action.target_mode == "self" and recipient.id != player.id:
-            return ActionResult("该行动只能对行动者自身执行。", False)
-
         rule = action.check if action.rule_id is None else self.compiled_rules[action.rule_id]
-        requirements = [*action.requires_items, *(rule.requires_items if isinstance(rule, ExecutableRule) else [])]
-        for requirement in requirements:
-            owner = player if requirement.target == "actor" else recipient
-            if owner.inventory.get(requirement.item_id, 0) < requirement.quantity:
-                return ActionResult(f"{owner.role}缺少所需物品：{self.item_definitions[requirement.item_id].name}×{requirement.quantity}。", False)
-        attribute_requirements = [*action.requires_attributes, *(rule.requires_attributes if isinstance(rule, ExecutableRule) else [])]
-        for requirement in attribute_requirements:
-            owner = player if requirement.target == "actor" else recipient
-            value = owner.attributes[requirement.attribute_id]
-            if not COMPARISONS[requirement.operator](value, requirement.value):
-                return ActionResult(f"{owner.role}的{self.attribute_definitions[requirement.attribute_id].name}未满足 {requirement.operator} {requirement.value}。", False)
 
         try:
             if rule is not None:
-                # 检定开始前确认两条分支都能承担物品消耗。
-                if isinstance(rule, ExecutableRule) and rule.branches:
-                    alternatives = [[*branch.effects, *(action.effects if branch.success else [])] for branch in rule.branches]
-                else:
-                    alternatives = [[*rule.on_success, *action.effects], rule.on_failure] if isinstance(rule, ExecutableRule) else [action.effects, []]
-                for effects in alternatives:
-                    plan_effects([effect for effect in effects if isinstance(effect, ItemEffect)], None, player, recipient,
-                                 self.attribute_definitions, self.item_definitions, all_players=self.players.players)
                 check = self.rules.request_check(self.current_node_id, action.id, player.role, rule, self.attribute_definitions,
                                                  items=self.item_definitions, actor_id=player.id, target_id=recipient.id,
                                                  all_player_ids=tuple(self.players.players))
@@ -331,7 +357,7 @@ class StoryManager:
             return ActionResult("请先完成当前检定，再使用物品。", False, self.pending_check)
         if self.current_node.ending:
             return ActionResult("游戏已结束。", False)
-        player = self.players.find("p1" if actor == "队伍" else actor)
+        player = self.players.find(self.players.first_id if actor == "队伍" else actor)
         recipient = self.players.find(target) if target else player
         if player is None or recipient is None:
             return ActionResult("行动者或目标角色不存在。", False)
@@ -431,17 +457,11 @@ class StoryManager:
             return ActionResult("当前有待完成的检定，无法开始新回合。", False)
         if self.current_node.ending:
             return ActionResult("游戏已结束。", False)
-        player = self.players.find("p1" if actor == "队伍" else actor)
+        player = self.players.find(self.players.first_id if actor == "队伍" else actor)
         if player is None:
             return ActionResult("回合行动者不存在。", False)
         if self.module.round_policy == "party_actions" and self.rules.state.round_number:
-            acted = set()
-            for event in reversed(self.rules.state.history):
-                if event.event == "round_start":
-                    break
-                if event.event == "action_end":
-                    acted.update((event.actor_id, *event.rolls))
-            missing = set(self.players.players) - acted
+            _, missing = self.round_participation()
             if missing:
                 return ActionResult("本回合尚有玩家未完成行动，无法开始下一回合。", False)
         context = self.rules.context(player.id, player.id)
