@@ -53,7 +53,7 @@ def build_messages(module: ModuleConfig) -> list[dict[str, str]]:
         "保留每条规则的 id 和 name，不猜测缺失数值、不添加原文没有的效果。"
         "只能引用 attributes 中已声明的属性 ID 和 items 中已声明的物品 ID。"
         '属性读取 target 是 actor（行动者，默认）或 target（所选目标）；属性/物品效果 target 可为 actor、target、all（全体玩家）。'
-        '每条检定规则有 diceSides（2至100）、diceCount（每名投骰者骰子数，默认1）、rollTarget（actor/target/all，默认 actor）；全体各自投骰用 rollTarget=all。'
+        '每条检定规则有 diceSides（2至100）、diceCount（每名投骰者骰子数，默认1）、rollTarget（actor/target/all，默认 actor）；全体各自投骰用 rollTarget=all；混合骰用有序 diceSpec 数组，如 [6,8]，此时省略 diceSides 和 diceCount。'
         '表达式种类为 {"kind":"roll"}、{"kind":"constant","value":整数}、'
         '{"kind":"attribute","attributeId":"属性ID"}、'
         '{"kind":"calculation","operator":"+","left":表达式,"right":表达式}，'

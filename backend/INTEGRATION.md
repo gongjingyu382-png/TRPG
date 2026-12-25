@@ -104,6 +104,8 @@ B 维护原始剧本和可编辑的完整 JSON，A 提供校验、规则编译�
 | `GET /games` | 无；存档列表含模组 ID、版本、标题、难度、人数、更新时间及结束状态 |
 | `GET /games/{gameId}` | 无；当前完整游戏状态 |
 | `POST /games/{gameId}/actions` | `playerId`、`actionId` 或 `text`；选目标时传 `targetId` |
+| `POST /games/{gameId}/checks/request` | `playerId`、`actionId`、可选 `targetId`，正式检定申请 |
+| `POST /games/{gameId}/presence` | `playerId`、`presence` 为 `away` 或 `present` |
 | `POST /games/{gameId}/dice` | `playerId`、`checkId`、`rolls` 数组 |
 | `POST /games/{gameId}/checks/cancel` | 发起角色的 `playerId`、当前 `checkId` |
 | `POST /games/{gameId}/items` | `playerId`、`itemId`（可用具体物品实例 ID）、可选 `targetId` |
@@ -182,6 +184,37 @@ HTTP 错误具有 `code`、`message`、`detail`，OpenAPI 中定义了响应类�
 同一局由后端串行修改，团队中的状态同步依赖最新 revision。若网络超时导致无法收到响应，先读取 `GET /games/{id}`、`events`，确认是否已提交。若重发原请求，保留原 `expectedRevision`；已提交的版本会被拒绝，待投骰玩家及检定 ID 另外校验。
 
 `offline: true` 支持纯本地联调。AI 联网中断时，系统可使用本地叙事保留结算结果；`pendingIntent` 表示行动尚未执行。切换 `/mode` 的 `offline: false`，然后按返回的 revision 调用 `/resume`，或者 `/cancel-intent` 后选择显式行动。模型可能需要多次请求和复核，C 应有等待/取消提示及适当的客户端超时，并允许读取当前权威状态。
+
+### 3.6 混合骰、正式检定队列与暂离
+
+**骰子按后端指定的槽位生成。** C 优先读取 `pendingCheck.diceSpec`，数组中的每项表示一颗骰子的面数。旧版本回包缺少该字段时，可用 `diceSides` 重复 `diceCount` 次。同面配置保留原字段，使用显式 `diceSpec` 的检定返回 `diceSides: null`，`diceCount` 仍为真实槽数。
+
+例如 `diceSpec: [6, 8, 6]`，骰盘按 D6、D8、D6 绑定槽位，停稳后向 `POST /games/{gameId}/dice` 提交：
+
+```json
+{"expectedRevision": 12, "playerId": "p2", "checkId": "check_实际编号", "rolls": [4, 7, 2]}
+```
+
+即使三颗骰子停稳顺序不同，`rolls` 仍按槽位排列。D100 在 C 用两颗物理骰构成时，作为一个逻辑槽提交合成后的 1 至 100。后端校验数量、顺序对应的范围和玩家资格，合法提交后再按后端规则判定。B 可在简易行动的 `check` 中使用 `diceSpec: [6, 8]` 加 `difficulty: 9` 表示点数和至少为 9。编译规则可用 `diceAggregate` 或 `die` 选择求和、取最大值或使用指定位置。
+
+**正式检定申请发给 A。** C 用 `actions[].queueAvailability[playerId]` 显示申请按钮与可选目标。提交 `POST /games/{gameId}/checks/request`：
+
+```json
+{"expectedRevision": 10, "playerId": "p2", "actionId": "open_gate"}
+```
+
+需要选目标时传 `targetId`。申请限当前已配置检定行动，每名玩家至多有一个排队申请。返回的 `result.status: "queued"` 表示已收件，`result.queueEntryId` 为申请编号。一局只运行一项正式检定。后端空闲时会立即尝试激活队首，有检定时则按受理顺序排队。C 从 `checkQueue` 展示顺序，只在 `pendingCheck` 出现时开启正式投掷。`pendingCheck.queueEntryId` 可与申请编号关联，实际投骰使用 `pendingCheck.id`。
+
+前一项结算或取消后，A 重新校验队首的节点、玩家、目标和规则条件，失效项带原因离队。C 从 `check_queued`、`check_queue_removed`、`check_requested` 事件同步显示，使用 `events?afterSequence=...` 补读同一次提交触发的多条操作。响应中 `result` 是本次请求自己的结果，`lastResult` 可能是后续自动激活或失效处理。若读档时 `checkQueue` 非空且没有当前检定，调用 `/resume` 恢复推进。普通自由文本行动继续走 `/actions`。
+
+同一团队检定的动画顺序由 C 管理。`pendingCheck.waiting` 包含全部未交骰者，`activePlayerIds` 排除了暂离者。仅在 A 确认写入骰点后再推进 C 的公共骰盘队列。并发时遇到 `stale_revision`、`game_busy` 或请求超时，先刷新状态和事件，确认本次操作未受理，再按最新状态重试。
+
+**暂离保存座位。** 向 `POST /games/{gameId}/presence` 提交 `{"expectedRevision": 15, "playerId": "p2", "presence": "away"}`，返回用 `present`。C 按 `players[].presence` 与 `presence_changed` 更新面板，保留原 `playerId` 和 `seatIndex`。
+
+- 暂离会移除该玩家尚在等待的正式检定申请，禁止其发起新行动或提交骰点。回合推进的等待名单跳过暂离者。
+- 已发起的检定保留参与者和已提交骰点。等待暂离玩家返回，或由发起角色调用 `/checks/cancel` 取消。
+- 新的全员检定仍需要所有座位角色在席。要求目标角色投骰的检定也需要该目标在席。
+- 暂离是玩家主动选择的状态。网络断线、跨设备身份与设备级公共骰盘调度需按后续部署方案约定。
 
 ## 4. 仍需三人共同确认
 

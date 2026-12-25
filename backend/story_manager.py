@@ -1,6 +1,7 @@
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from functools import wraps
+from uuid import uuid4
 
 from kp_config import ModuleConfig, StoryAction, StoryNode
 from player_manager import ActionRecord, AttributeChange, ItemChange, PlayerManager, PlayerState
@@ -22,6 +23,15 @@ class ActionResult:
     pending_check: PendingCheck | None = None
     check_result: CheckOutcome | None = None
     npc_id: str | None = None
+
+
+@dataclass(frozen=True)
+class QueuedCheck:
+    id: str
+    player_id: str
+    action_id: str
+    node_id: str
+    target_id: str | None = None
 
 
 def atomic_events(method):
@@ -54,6 +64,8 @@ class StoryManager:
         self.event_rules = [self.compiled_rules[rule.id] for rule in module.event_definitions]
         self.selected_roles = module.select_roles(selected_roles)
         self.players = PlayerManager(module, self.selected_roles)
+        self.away_players: set[str] = set()
+        self.check_queue: list[QueuedCheck] = []
         lifecycle = lifecycle or ParsedLifecycle(items=[], buffs=[], unsupported=[])
         self.lifecycle = lifecycle
         validate_lifecycle(module, lifecycle)
@@ -190,10 +202,11 @@ class StoryManager:
     def reward_claimed(self, action: StoryAction, actor_id: str) -> bool:
         return self.reward_key(action, actor_id) in self.reward_claims
 
-    def action_block_reason(self, action: StoryAction, actor: str, target: str | None = None) -> str | None:
+    def action_block_reason(self, action: StoryAction, actor: str, target: str | None = None,
+                            *, ignore_pending_check: bool = False) -> str | None:
         if self.current_node.ending:
             return "游戏已结束。"
-        if self.pending_check:
+        if self.pending_check and not ignore_pending_check:
             return "请先完成当前检定。"
         if action.once and (self.current_node_id, action.id) in self.completed_once:
             return "该一次性行动已经完成，不能重复执行。"
@@ -203,6 +216,8 @@ class StoryManager:
         player = self.players.find(self.players.first_id if actor == "队伍" else actor)
         if player is None:
             return "该行动所指定的角色不存在。"
+        if player.id in self.away_players:
+            return "请先返回座位。"
         if self.reward_claimed(action, player.id):
             return "此奖励已领取，不能重复执行该奖励行动。"
         if action.target_mode == "player" and target is None:
@@ -214,6 +229,11 @@ class StoryManager:
             return "该行动只能对行动者自身执行。"
 
         rule = action.check if action.rule_id is None else self.compiled_rules[action.rule_id]
+        if isinstance(rule, ExecutableRule):
+            if rule.roll_target == "all" and self.away_players:
+                return "全员检定需要所有角色在席。"
+            if rule.roll_target == "target" and recipient.id in self.away_players:
+                return "需要投骰的目标角色已暂离。"
         requirements = [*action.requires_items, *(rule.requires_items if isinstance(rule, ExecutableRule) else [])]
         for requirement in requirements:
             owner = player if requirement.target == "actor" else recipient
@@ -238,6 +258,41 @@ class StoryManager:
             return self.public_text(str(error))
         return None
 
+    def enqueue_check(self, player_id: str, action_id: str, target_id: str | None) -> None:
+        action = self.lookup_action(action_id)
+        if action is None or (action.check is None and action.rule_id is None):
+            raise ValueError("请选择当前场景中需要投骰的行动。")
+        if player_id in self.away_players:
+            raise ValueError("请先返回座位。")
+        if target_id is not None and target_id not in self.players.players:
+            raise ValueError("目标角色不存在。")
+        if any(entry.player_id == player_id for entry in self.check_queue):
+            raise ValueError("该玩家已有排队中的检定申请。")
+        if target_id is None and action_id.startswith("free_check:"):
+            target_id = player_id
+        reason = self.action_block_reason(action, player_id, target_id, ignore_pending_check=True)
+        if reason is not None:
+            raise ValueError(reason)
+        self.check_queue.append(QueuedCheck(uuid4().hex, player_id, action_id, self.current_node_id, target_id))
+
+    def activate_queued_check(self, entry: QueuedCheck) -> ActionResult:
+        if self.current_node.ending or entry.node_id != self.current_node_id:
+            return ActionResult("场景已变化，排队申请失效。", False)
+        result = self.apply_action(entry.action_id, entry.player_id, entry.target_id)
+        if result.pending_check is None:
+            return result
+        check = replace(result.pending_check, queue_entry_id=entry.id)
+        self.rules.pending_check = check
+        return replace(result, pending_check=check)
+
+    def set_presence(self, player_id: str, away: bool) -> ActionResult:
+        if away:
+            self.away_players.add(player_id)
+            self.check_queue = [entry for entry in self.check_queue if entry.player_id != player_id]
+            return ActionResult("玩家已暂离，座位保留，排队申请已移除。", True)
+        self.away_players.discard(player_id)
+        return ActionResult("玩家已返回原座位。", True)
+
     def round_participation(self) -> tuple[set[str], set[str]]:
         acted = set()
         for event in reversed(self.rules.state.history):
@@ -245,7 +300,7 @@ class StoryManager:
                 break
             if event.event == "action_end":
                 acted.update((event.actor_id, *event.rolls))
-        return acted, set(self.players.players) - acted
+        return acted, set(self.players.players) - acted - self.away_players
 
     @atomic_events
     def apply_action(self, action_id: str, actor: str = "队伍", target: str | None = None) -> ActionResult:
@@ -269,7 +324,7 @@ class StoryManager:
                                                  items=self.item_definitions, actor_id=player.id, target_id=recipient.id,
                                                  all_player_ids=tuple(self.players.players))
                 names = '、'.join(self.players.players[key].role for key in check.participants)
-                message = f"{check.name}：{names}各投掷 {check.rule.dice_count} 个 D{check.dice_sides}，判定条件为 {check.condition_text}。"
+                message = f"{check.name}：{names}各投掷 {check.dice_label}，判定条件为 {check.condition_text}。"
                 if recipient.id != player.id:
                     message += f" 行动目标：{recipient.role}。"
                 return ActionResult(message, False, pending_check=check)
@@ -312,6 +367,9 @@ class StoryManager:
         if submitting_player is None or submitting_player.id not in pending.participants:
             raise ValueError("该玩家不属于本次检定，无法提交骰点。")
 
+        if submitting_player.id in self.away_players:
+            raise ValueError("请先返回座位再提交骰点。")
+
         action = self.lookup_action(pending.action_id)
         if action is None or (action.check is None and action.rule_id is None):
             raise ValueError("待结算检定对应的行动不存在。")
@@ -352,7 +410,7 @@ class StoryManager:
 
         rolls = '、'.join(f"{self.players.players[key].role}：{list(values)}" for key, values in outcome.check.rolls.items())
         comparison = f"，判定 {outcome.left_value} {pending.rule.condition.operator} {outcome.right_value}" if outcome.left_value is not None else ""
-        message = f"{pending.name}{outcome.branch_label}（D{pending.dice_sides}：{rolls}{comparison}）。{description}"
+        message = f"{pending.name}{outcome.branch_label}（{pending.dice_label}：{rolls}{comparison}）。{description}"
         source_node = self.current_node_id
         newly_revealed = self._transition(target_node, flags, description)
         event_message = self._finish_events(outcome.context, source_node, action.id, outcome)
@@ -370,6 +428,8 @@ class StoryManager:
         recipient = self.players.find(target) if target else player
         if player is None or recipient is None:
             return ActionResult("行动者或目标角色不存在。", False)
+        if player.id in self.away_players:
+            return ActionResult("请先返回座位。", False)
         try:
             result = self.item_engine.use(player.id, item_identifier, recipient.id)
         except ValueError as error:
@@ -453,6 +513,8 @@ class StoryManager:
         npc = next((npc for npc in self.current_npcs() if npc.id == npc_id), None)
         if player is None or npc is None or not text.strip():
             return ActionResult("玩家、NPC 或对话内容无效。", False)
+        if player.id in self.away_players:
+            return ActionResult("请先返回座位。", False)
         trust = self.npc_trust(npc)
         revealed = self.clues.reveal_from_npc(npc.id, self.flags) if trust >= npc.min_trust else ()
         message = self.public_text(f"{npc.name}：{npc.dialogue}" + self._reveal_message(revealed))
@@ -469,6 +531,8 @@ class StoryManager:
         player = self.players.find(self.players.first_id if actor == "队伍" else actor)
         if player is None:
             return ActionResult("回合行动者不存在。", False)
+        if player.id in self.away_players:
+            return ActionResult("请先返回座位。", False)
         if self.module.round_policy == "party_actions" and self.rules.state.round_number:
             _, missing = self.round_participation()
             if missing:
@@ -567,7 +631,7 @@ class StoryManager:
         if self.pending_check is not None:
             check = self.pending_check
             context += (
-                f"正在等待{check.name}：每人 {check.rule.dice_count}D{check.dice_sides}，"
+                f"正在等待{check.name}：每人 {check.dice_label}，"
                 f"判定条件 {check.condition_text}。已提交：{check.rolls}；待提交玩家：{check.next_roller}，行动尚未结算。\n"
             )
             context += f"行动者 ID：{check.actor_id}，目标 ID：{check.target_id}。\n"

@@ -86,6 +86,7 @@ class PlayerView(BaseModel):
     id: str
     role: str
     seatIndex: int
+    presence: Literal["present", "away"] = "present"
     description: str = ""
     resourceId: str | None = None
     attributes: dict[str, int]
@@ -117,6 +118,7 @@ class ActionView(BaseModel):
     completed: bool
     rewardClaimedBy: list[str]
     availability: dict[str, Availability]
+    queueAvailability: dict[str, Availability] = Field(default_factory=dict)
     requiresDice: bool
 
 
@@ -136,12 +138,14 @@ class ClueView(BaseModel):
 
 class CheckView(BaseModel):
     id: str
+    queueEntryId: str | None = None
     actionId: str
     name: str
     actorId: str | None
     targetId: str | None
-    diceSides: int
+    diceSides: int | None
     diceCount: int
+    diceSpec: list[int]
     condition: str
     participants: list[str]
     submitted: dict[str, list[int]]
@@ -157,11 +161,13 @@ class CheckResult(BaseModel):
     targetId: str | None = None
     actionId: str | None = None
     diceSides: int | None = None
+    diceSpec: list[int] = Field(default_factory=list)
 
 
 EventKind = Literal["node_changed", "scene_changed", "attribute_changed", "effective_attribute_changed",
                   "inventory_changed", "item_changed", "buff_changed", "clue_revealed", "round_started",
-                  "check_requested", "dice_submitted", "check_resolved", "check_cancelled", "game_ended"]
+                  "check_requested", "dice_submitted", "check_resolved", "check_cancelled", "game_ended",
+                  "check_queued", "check_queue_removed", "presence_changed"]
 
 
 class GameEvent(BaseModel):
@@ -179,12 +185,13 @@ class GameEvent(BaseModel):
 class OperationResult(BaseModel):
     sequence: int
     operation: str
+    queueEntryId: str | None = None
     playerId: str | None = None
     actionId: str | None = None
     itemId: str | None = None
     npcId: str | None = None
     targetId: str | None = None
-    status: Literal["applied", "blocked", "awaiting_dice", "dice_recorded", "check_resolved", "waiting_for_ai"]
+    status: Literal["applied", "blocked", "awaiting_dice", "dice_recorded", "check_resolved", "waiting_for_ai", "queued"]
     applied: bool
     message: str
     check: CheckResult | None = None
@@ -203,6 +210,14 @@ class RoundView(BaseModel):
     acted: list[str]
     waiting: list[str]
     canStart: bool
+
+
+class CheckQueueEntryView(BaseModel):
+    id: str
+    playerId: str
+    actionId: str
+    targetId: str | None = None
+    nodeId: str
 
 
 class GameStateResponse(BaseModel):
@@ -224,6 +239,7 @@ class GameStateResponse(BaseModel):
     actions: list[ActionView]
     npcs: list[NPCView]
     clues: list[ClueView]
+    checkQueue: list[CheckQueueEntryView] = Field(default_factory=list)
     pendingCheck: CheckView | None
     lastCheck: CheckResult | None = None
     round: int

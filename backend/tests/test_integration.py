@@ -198,3 +198,107 @@ def test_partial_team_check_can_be_cancelled_and_restarted(tmp_path):
     assert state["pendingCheck"]["id"] != check_id
     assert state["pendingCheck"]["submitted"] == {}
     post(c, state, "dice", status=400, playerId="p1", checkId=check_id, rolls=[5])
+
+
+def test_mixed_dice_accepts_only_ordered_slots_after_reload(tmp_path):
+    store = SaveStore(tmp_path / "mixed.sqlite3")
+    client = TestClient(create_app(store))
+    module = module_data("ruins_001")
+    gate = next(node for node in module["nodes"] if node["id"] == "gate")
+    check = next(action for action in gate["actions"] if action["id"] == "open_gate")["check"]
+    check.pop("diceSides")
+    check.update(diceSpec=[6, 8], difficulty=9)
+    prepared = client.post("/modules/prepare", json={"module": module, "offline": True}).json()
+    assert prepared["valid"] and prepared["diceSides"] == [6, 8]
+    opening = client.post("/games", json={"module": module, "offline": True}).json()
+    state = post(client, opening, "checks/request", playerId="p1", actionId="open_gate")
+    pending = state["pendingCheck"]
+    assert pending["diceSpec"] == [6, 8] and pending["diceCount"] == 2 and pending["diceSides"] is None
+    assert pending["queueEntryId"] == state["result"]["queueEntryId"]
+    client = TestClient(create_app(store))
+    state = client.get(f"/games/{state['gameId']}").json()
+    for rolls in ([7, 4], [4, 9], [4]):
+        post(client, state, "dice", status=400, playerId="p1", checkId=pending["id"], rolls=rolls)
+    state = post(client, state, "dice", playerId="p1", checkId=pending["id"], rolls=[4, 7])
+    assert state["node"]["id"] == "hall"
+    assert state["lastCheck"]["diceSpec"] == [6, 8]
+    assert state["lastCheck"]["rolls"] == {"p1": [4, 7]}
+
+
+def test_formal_checks_promote_fifo_after_reload_cancel_and_resolution(tmp_path):
+    store = SaveStore(tmp_path / "fifo.sqlite3")
+    client = TestClient(create_app(store))
+    state = client.post("/games", json={"moduleId": "general_rules_test", "offline": True}).json()
+    state = post(client, state, "checks/request", playerId="p1", actionId="test_team")
+    first_check = state["pendingCheck"]["id"]
+    state = post(client, state, "checks/request", playerId="p2", actionId="test_advantage")
+    state = post(client, state, "checks/request", playerId="p1", actionId="test_parity")
+    assert [entry["playerId"] for entry in state["checkQueue"]] == ["p2", "p1"]
+    queue_ids = [entry["id"] for entry in state["checkQueue"]]
+    post(client, state, "checks/request", status=400, playerId="p2", actionId="test_parity")
+    client = TestClient(create_app(store))
+    state = client.get(f"/games/{state['gameId']}").json()
+    state = post(client, state, "checks/cancel", playerId="p1", checkId=first_check)
+    pending = state["pendingCheck"]
+    assert pending["actorId"] == "p2" and pending["queueEntryId"] == queue_ids[0]
+    assert pending["diceSpec"] == [6, 6] and pending["diceSides"] == 6
+    state = post(client, state, "dice", playerId="p2", checkId=pending["id"], rolls=[4, 5])
+    assert state["result"]["check"]["id"] == pending["id"]
+    assert state["pendingCheck"]["queueEntryId"] == queue_ids[1] and state["checkQueue"] == []
+
+
+def test_queue_rejects_action_from_previous_scene(tmp_path):
+    client = TestClient(create_app(SaveStore(tmp_path / "scene.sqlite3")))
+    state = client.post("/games", json={"moduleId": "ruins_001", "offline": True}).json()
+    state = post(client, state, "checks/request", playerId="p1", actionId="open_gate")
+    state = post(client, state, "checks/request", playerId="p2", actionId="open_gate")
+    entry_id = state["checkQueue"][0]["id"]
+    state = post(client, state, "dice", playerId="p1", checkId=state["pendingCheck"]["id"], rolls=[5])
+    assert state["node"]["id"] == "hall" and not state["checkQueue"] and state["pendingCheck"] is None
+    rejected = state["lastResult"]
+    assert rejected["status"] == "blocked" and rejected["queueEntryId"] == entry_id
+    assert rejected["events"][0]["kind"] == "check_queue_removed"
+
+
+def test_away_preserves_pending_check_and_seat_but_removes_queued_request(tmp_path):
+    store = SaveStore(tmp_path / "away.sqlite3")
+    client = TestClient(create_app(store))
+    opening = client.post("/games", json={"moduleId": "general_rules_test", "offline": True}).json()
+    state = post(client, opening, "checks/request", playerId="p1", actionId="test_team")
+    check_id = state["pendingCheck"]["id"]
+    state = post(client, state, "dice", playerId="p1", checkId=check_id, rolls=[4])
+    state = post(client, state, "checks/request", playerId="p2", actionId="test_parity")
+    state = post(client, state, "presence", playerId="p2", presence="away")
+    client = TestClient(create_app(store))
+    state = client.get(f"/games/{state['gameId']}").json()
+    p2 = next(player for player in state["players"] if player["id"] == "p2")
+    assert p2["presence"] == "away" and p2["seatIndex"] == opening["players"][1]["seatIndex"]
+    assert not state["checkQueue"] and state["activePlayerIds"] == []
+    pending = state["pendingCheck"]
+    assert pending["id"] == check_id and pending["waiting"] == ["p2"] and pending["submitted"] == {"p1": [4]}
+    post(client, state, "dice", status=400, playerId="p2", checkId=check_id, rolls=[4])
+    post(client, state, "checks/request", status=409, playerId="p2", actionId="test_parity")
+    state = post(client, state, "presence", playerId="p2", presence="present")
+    assert state["activePlayerIds"] == ["p2"]
+    state = post(client, state, "dice", playerId="p2", checkId=check_id, rolls=[4])
+    assert state["lastCheck"]["success"]
+    state = post(client, state, "presence", playerId="p2", presence="away")
+    assert "p2" not in state["roundState"]["waiting"]
+    post(client, state, "checks/request", status=400, playerId="p1", actionId="test_team")
+    state = post(client, state, "checks/request", playerId="p1", actionId="test_parity")
+    assert state["pendingCheck"]["participants"] == ["p1"]
+
+
+def test_resume_promotes_queue_saved_before_activation(tmp_path):
+    from save_manager import SaveSession
+
+    store = SaveStore(tmp_path / "resume_queue.sqlite3")
+    client = TestClient(create_app(store))
+    state = client.post("/games", json={"moduleId": "general_rules_test", "offline": True}).json()
+    session = SaveSession.load(store, state["gameId"])
+    session.story.enqueue_check("p2", "test_parity", None)
+    session.save()
+    state = client.get(f"/games/{state['gameId']}").json()
+    assert state["checkQueue"] and state["pendingCheck"] is None
+    state = post(client, state, "resume")
+    assert state["pendingCheck"]["actorId"] == "p2" and not state["checkQueue"]

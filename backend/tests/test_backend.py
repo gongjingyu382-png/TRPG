@@ -289,3 +289,19 @@ def test_team_check_ticks_all_participants_buffs():
     assert story.players.players["p2"].buffs[0].remaining == 2
     assert story.resolve_check(pending.id, 4, "p2").check_result.success
     assert all(player.buffs[0].remaining == 1 for player in story.players.players.values())
+
+
+def test_compiled_mixed_rule_can_use_a_specific_die_slot():
+    reference = load("general_rules_test")
+    data = reference.compiled_rules["advantage"].model_dump(by_alias=True, exclude_none=True)
+    data.pop("diceSides")
+    data.pop("diceCount")
+    data["diceSpec"] = [6, 8]
+    data["condition"] = {
+        "left": {"kind": "die", "index": 2}, "operator": ">=",
+        "right": {"kind": "constant", "value": 7},
+    }
+    rules = {**reference.compiled_rules, "advantage": ExecutableRule.model_validate(data)}
+    story = StoryManager(reference.module, rules, reference.lifecycle)
+    assert not check(story, "test_advantage", [6, 2]).check_result.success
+    assert check(story, "test_advantage", [1, 7]).check_result.success

@@ -45,7 +45,7 @@ def latest_check(session: SaveSession) -> CheckResult | None:
     rule = action.check or story.compiled_rules.get(action.rule_id) if action else None
     return CheckResult(id=record.check_id, branchId=public(record.branch_id or ("success" if record.success else "failure")),
                        success=bool(record.success), rolls=record.rolls, actorId=latest.actor_id,
-                       targetId=record.target_id, actionId=public(record.action_id), diceSides=rule.dice_sides if rule else None)
+                       targetId=record.target_id, actionId=public(record.action_id), diceSides=rule.dice_sides if rule else None, diceSpec=list(rule.dice_slots) if rule else [])
 
 
 def game_state(session: SaveSession) -> dict:
@@ -57,9 +57,9 @@ def game_state(session: SaveSession) -> dict:
     phase = ("waiting_for_ai" if session.pending_intent else "narrating" if session.pending_narration else
              "ended" if node.ending else "awaiting_dice" if check else "ready")
     busy_reason = {"waiting_for_ai": "等待识别行动。", "narrating": "等待 KP 回复。", "ended": "游戏已结束。"}.get(phase)
-    acted, waiting = story.round_participation() if story.rules.state.round_number else (set(), set(player_ids))
+    acted, waiting = story.round_participation() if story.rules.state.round_number else (set(), set(player_ids) - story.away_players)
     active = ([session.pending_intent.player_id] if session.pending_intent else
-              [p for p in check.participants if p not in check.rolls] if check else
+              [p for p in check.participants if p not in check.rolls and p not in story.away_players] if check else
               [session.pending_narration.player_id] if session.pending_narration and session.pending_narration.player_id else [])
     owned_items = {item_id for player in story.players.players.values() for item_id in player.inventory}
     active_buffs = {buff.buff_id for player in story.players.players.values() for buff in player.buffs}
@@ -73,10 +73,11 @@ def game_state(session: SaveSession) -> dict:
             targets = [other for other in player_ids if definition.target == "any" or
                        (definition.target == "self" and player.id == other) or
                        (definition.target == "other" and player.id != other)]
-            usable = phase == "ready" and definition.trigger == "manual" and instance.remaining != 0 and bool(targets)
+            usable = player.id not in story.away_players and phase == "ready" and definition.trigger == "manual" and instance.remaining != 0 and bool(targets)
             items.append({"id": instance.id, "itemId": public(instance.item_id), "remaining": instance.remaining,
                           "usable": usable, "targetIds": targets if usable else []})
         players.append({"id": player.id, "role": public(player.role), "seatIndex": seat,
+                        "presence": "away" if player.id in story.away_players else "present",
                         "description": public(module.role_descriptions.get(player.role, "")),
                         "resourceId": public(resources.roles.get(player.role, player.role)),
                         "attributes": {public(key): value for key, value in player.attributes.items()},
@@ -85,18 +86,35 @@ def game_state(session: SaveSession) -> dict:
                         "items": items, "buffs": [{"id": b.id, "buffId": public(b.buff_id), "remaining": b.remaining}
                                                   for b in player.buffs]})
     actions = []
+    queued_players = {entry.player_id for entry in story.check_queue}
+
+    def availability_for(reasons):
+        allowed = [target for target, reason in reasons.items() if reason is None]
+        return {"enabled": bool(allowed), "targetIds": allowed,
+                "reason": None if allowed else public(next(iter(reasons.values())) or "当前不可用。")}
+
     for action in [*story.current_actions, *story.free_actions()]:
         availability = {}
+        queue_availability = {}
+        requires_dice = action.check is not None or action.rule_id is not None
         for actor_id in player_ids:
             targets = [actor_id] if action.target_mode == "self" else player_ids
-            reasons = {target: busy_reason or story.action_block_reason(action, actor_id, target) for target in targets}
-            allowed = [target for target, reason in reasons.items() if reason is None]
-            availability[actor_id] = {"enabled": bool(allowed), "targetIds": allowed,
-                                     "reason": None if allowed else public(next(iter(reasons.values())) or "当前不可用。")}
+            reasons = {target: busy_reason or story.action_block_reason(action, actor_id, target)
+                       for target in targets}
+            availability[actor_id] = availability_for(reasons)
+            if requires_dice:
+                if actor_id in queued_players:
+                    queue_availability[actor_id] = {"enabled": False, "targetIds": [], "reason": "该玩家已有排队中的申请。"}
+                elif check and not busy_reason:
+                    queue_availability[actor_id] = availability_for({
+                        target: story.action_block_reason(action, actor_id, target, ignore_pending_check=True)
+                        for target in targets})
+                else:
+                    queue_availability[actor_id] = availability[actor_id]
         actions.append({"id": public(action.id), "name": public(action.name), "targetMode": action.target_mode,
                         "completed": (node.id, action.id) in story.completed_once,
                         "rewardClaimedBy": [p for p in player_ids if story.reward_claimed(action, p)],
-                        "availability": availability, "requiresDice": action.check is not None or action.rule_id is not None})
+                        "availability": availability, "queueAvailability": queue_availability, "requiresDice": requires_dice})
     last_result = session.operation_results[-1] if session.operation_results else None
     last_check = latest_check(session)
     return {
@@ -124,17 +142,19 @@ def game_state(session: SaveSession) -> dict:
                  for npc in story.current_npcs()],
         "clues": [{"id": public(clue.id), "title": public(clue.title), "content": public(clue.content)}
                   for clue in story.clues.clues.values() if clue.id in story.clues.revealed_ids],
+        "checkQueue": [{"id": entry.id, "playerId": entry.player_id, "actionId": public(entry.action_id),
+                        "targetId": entry.target_id, "nodeId": public(entry.node_id)} for entry in story.check_queue],
         "pendingCheck": None if check is None else {
-            "id": check.id, "actionId": public(check.action_id), "name": public(check.name),
+            "id": check.id, "queueEntryId": check.queue_entry_id, "actionId": public(check.action_id), "name": public(check.name),
             "actorId": check.actor_id, "targetId": check.target_id,
-            "diceSides": check.dice_sides, "diceCount": check.rule.dice_count,
+            "diceSides": check.dice_sides, "diceCount": len(check.rule.dice_slots), "diceSpec": list(check.rule.dice_slots),
             "condition": public(check.condition_text), "participants": list(check.participants),
             "submitted": {key: list(values) for key, values in check.rolls.items()},
             "waiting": [p for p in check.participants if p not in check.rolls]},
         "lastCheck": last_check, "round": story.rules.state.round_number, "counters": public(story.rule_status()),
         "roundState": {"policy": module.round_policy, "acted": [p for p in player_ids if p in acted],
                        "waiting": [p for p in player_ids if p in waiting],
-                       "canStart": phase == "ready" and (module.round_policy == "manual" or not story.rules.state.round_number or not waiting)},
+                       "canStart": phase == "ready" and bool(set(player_ids) - story.away_players) and (module.round_policy == "manual" or not story.rules.state.round_number or not waiting)},
         "lastNarration": public(story.memory.turns[-1].narration) if story.memory.turns else None,
         "pendingNarration": session.pending_narration is not None, "retryNarration": session.retry_narration is not None,
         "pendingIntent": None if session.pending_intent is None else {
@@ -154,6 +174,9 @@ def game_events(before: dict, after: dict, check: CheckResult | None) -> list[Ga
     old_players = {p["id"]: p for p in before["players"]}
     for player in after["players"]:
         old = old_players[player["id"]]
+        if old["presence"] != player["presence"]:
+            events.append(GameEvent(kind="presence_changed", entityId=player["id"], playerId=player["id"],
+                                    before=old["presence"], after=player["presence"]))
         for field, kind in (("attributes", "attribute_changed"), ("effectiveAttributes", "effective_attribute_changed"),
                             ("inventory", "inventory_changed")):
             for key in sorted(set(old[field]) | set(player[field])):
@@ -177,6 +200,14 @@ def game_events(before: dict, after: dict, check: CheckResult | None) -> list[Ga
                   for clue in after["clues"] if clue["id"] not in old_clues)
     if after["round"] != before["round"]:
         events.append(GameEvent(kind="round_started", entityId=str(after["round"]), before=before["round"], after=after["round"]))
+    old_queue = {entry["id"]: entry for entry in before["checkQueue"]}
+    new_queue = {entry["id"]: entry for entry in after["checkQueue"]}
+    for entry in new_queue.values():
+        if entry["id"] not in old_queue:
+            events.append(GameEvent(kind="check_queued", entityId=entry["id"], playerId=entry["playerId"]))
+    for entry in old_queue.values():
+        if entry["id"] not in new_queue:
+            events.append(GameEvent(kind="check_queue_removed", entityId=entry["id"], playerId=entry["playerId"]))
     old_check, new_check = before["pendingCheck"], after["pendingCheck"]
     if new_check and (not old_check or new_check["id"] != old_check["id"]):
         events.append(GameEvent(kind="check_requested", entityId=new_check["id"], playerId=new_check["actorId"]))
@@ -196,22 +227,24 @@ def game_events(before: dict, after: dict, check: CheckResult | None) -> list[Ga
 
 def record_operation(session: SaveSession, before: dict, result: ActionResult, *, operation: str,
                      player_id: str | None, waiting_for_ai: bool = False, action_id: str | None = None,
-                     item_id: str | None = None, npc_id: str | None = None, target_id: str | None = None) -> OperationResult:
+                     item_id: str | None = None, npc_id: str | None = None, target_id: str | None = None, queue_entry_id: str | None = None) -> OperationResult:
     public = session.story.public_text
     check = None
     if result.check_result:
         outcome = result.check_result
         check = CheckResult(id=outcome.check.id, branchId=public(outcome.branch_id), success=outcome.success,
                             rolls=outcome.check.rolls, actorId=outcome.check.actor_id,
-                            targetId=outcome.check.target_id, actionId=public(outcome.check.action_id), diceSides=outcome.check.dice_sides)
+                            targetId=outcome.check.target_id, actionId=public(outcome.check.action_id), diceSides=outcome.check.dice_sides, diceSpec=list(outcome.check.rule.dice_slots))
     after = game_state(session)
-    status = ("waiting_for_ai" if waiting_for_ai else "check_resolved" if check else
+    status = ("queued" if operation == "queue_check" else "waiting_for_ai" if waiting_for_ai else "check_resolved" if check else
               "dice_recorded" if operation == "dice" and result.pending_check and after["pendingCheck"] else
               "awaiting_dice" if result.pending_check and not before["pendingCheck"] else
               "applied" if result.applied else "blocked")
     events = game_events(before, after, check)
     effects = session.story.module.resources.effects
     for event in events:
+        if event.kind == "check_queue_removed":
+            event.label = public(result.message)
         key = f"check_resolved:{'success' if check.success else 'failure'}" if event.kind == "check_resolved" and check else event.kind
         resource = effects.get(key, effects.get(event.kind))
         if resource:
@@ -219,7 +252,7 @@ def record_operation(session: SaveSession, before: dict, result: ActionResult, *
     pending = result.pending_check
     actual_action = check.actionId if check else public(pending.action_id) if pending else public(action_id) if action_id else None
     actual_target = check.targetId if check else pending.target_id if pending else target_id
-    recorded = OperationResult(sequence=len(session.operation_results) + 1, operation=operation,
+    recorded = OperationResult(sequence=len(session.operation_results) + 1, operation=operation, queueEntryId=queue_entry_id,
                                playerId=player_id, status=status, applied=result.applied, message=public(result.message),
                                actionId=actual_action, targetId=actual_target, itemId=public(item_id) if item_id else None,
                                npcId=public(result.npc_id or npc_id) if result.npc_id or npc_id else None,

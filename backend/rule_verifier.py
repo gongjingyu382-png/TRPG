@@ -1,19 +1,21 @@
 """Bounded dry runs of compiled checks using the real rule engine."""
 from itertools import product
+from math import prod
 
 from player_manager import PlayerManager
 from rule_engine import RuleEngine, COMPARISONS
 from rule_schema import ExecutableRule, ItemEffect
 
 
-def roll_cases(sides: int, count: int):
-    if sides ** count <= 144:
-        yield from product(range(1, sides + 1), repeat=count)
+def roll_cases(slots: tuple[int, ...]):
+    if prod(slots) <= 144:
+        yield from product(*(range(1, sides + 1) for sides in slots))
         return
-    middle = (sides + 1) // 2
-    yield from dict.fromkeys((tuple([1] * count), tuple([middle] * count), tuple([sides] * count),
-                              tuple(1 if i % 2 else sides for i in range(count)),
-                              tuple(sides if i % 2 else 1 for i in range(count))))
+    yield from dict.fromkeys((
+        (1,) * len(slots), tuple((sides + 1) // 2 for sides in slots), slots,
+        tuple(1 if i % 2 else sides for i, sides in enumerate(slots)),
+        tuple(sides if i % 2 else 1 for i, sides in enumerate(slots)),
+    ))
 
 
 def verify_check(module, rule: ExecutableRule) -> None:
@@ -46,14 +48,14 @@ def verify_check(module, rule: ExecutableRule) -> None:
                    for r in rule.requires_attributes):
                 continue
             participants = ids if rule.roll_target == "all" else (target_id if rule.roll_target == "target" else actor_id,)
-            for flat in roll_cases(rule.dice_sides, rule.dice_count * len(participants)):
+            for flat in roll_cases(rule.dice_slots * len(participants)):
                 engine = RuleEngine()
                 check = engine.request_check("preview", "preview", actor.role, rule, players.attribute_definitions,
                                              items=players.item_definitions, actor_id=actor_id, target_id=target_id, all_player_ids=ids)
                 try:
                     for index, roller in enumerate(participants):
-                        start = index * rule.dice_count
-                        engine.resolve_check(check.id, flat[start:start + rule.dice_count], definitions=players.attribute_definitions,
+                        start = index * len(rule.dice_slots)
+                        engine.resolve_check(check.id, flat[start:start + len(rule.dice_slots)], definitions=players.attribute_definitions,
                                              actor_state=actor, target_state=target, items=players.item_definitions,
                                              roller_id=roller, all_players=players.players)
                 except ValueError as error:

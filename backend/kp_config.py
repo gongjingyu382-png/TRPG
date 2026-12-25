@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
-from rule_schema import AttributeDefinition, AttributeRequirement, Effect, ItemDefinition, ItemRequirement, NaturalRule
+from rule_schema import AttributeDefinition, AttributeRequirement, DiceSides, Effect, ItemDefinition, ItemRequirement, NaturalRule
 from item_schema import BuffGrant
 from clue_manager import HiddenClue
 
@@ -43,17 +43,24 @@ class MemoryConfig(ModuleModel):
 
 class DiceCheck(ModuleModel):
     name: Text
-    dice_sides: int = Field(alias="diceSides", strict=True)
+    dice_sides: DiceSides | None = Field(alias="diceSides", default=None)
+    dice_spec: tuple[DiceSides, ...] | None = Field(alias="diceSpec", default=None, min_length=1, max_length=20)
     difficulty: int = Field(ge=1, strict=True)
     failure_node: Text = Field(alias="failureNode")
     failure_result: Text = Field(alias="failureResult")
     failure_set_flags: list[Text] = Field(alias="failureSetFlags", default_factory=list)
 
+    @property
+    def dice_slots(self) -> tuple[int, ...]:
+        return self.dice_spec if self.dice_spec is not None else (self.dice_sides,)
+
     @model_validator(mode="after")
     def validate_dice(self) -> "DiceCheck":
-        if self.dice_sides not in (6, 8, 10, 12):
+        if (self.dice_sides is None) == (self.dice_spec is None):
+            raise ValueError("请指定 diceSides 或 diceSpec，二选一。")
+        if self.dice_sides is not None and self.dice_sides not in (6, 8, 10, 12):
             raise ValueError("diceSides 必须是 6、8、10 或 12。")
-        if self.difficulty > self.dice_sides:
+        if self.difficulty > sum(self.dice_slots):
             raise ValueError("检定难度不能大于骰子的最大点数。")
         return self
 

@@ -68,12 +68,12 @@ def validate_rule_attributes(rule: ExecutableRule, definitions: dict[str, Attrib
     effects = [effect for branch in rule.branches for effect in branch.effects] if rule.branches else [*rule.on_success, *rule.on_failure]
     validate_effects([*rule.prepare, *effects], definitions, items or {})
     expressions = [*condition_values, *prepare_values, *(value for effect in effects if not isinstance(effect, ItemEffect) for value in walk_expression(effect.value))]
-    if (rule.dice_count != 1 or rule.roll_target == "all") and any(isinstance(value, RollValue) for value in expressions):
+    if (len(rule.dice_slots) != 1 or rule.roll_target == "all") and any(isinstance(value, RollValue) for value in expressions):
         raise ValueError(f"规则 {rule.id} 的多骰检定应使用 diceAggregate 或 die，明确如何读取骰点。")
     for value in expressions:
         if isinstance(value, (DiceValue, DiceAggregate)) and rule.roll_target != "all" and value.scope not in ("all", rule.roll_target):
             raise ValueError(f"规则 {rule.id} 读取了未参与投骰的 {value.scope} 骰点。")
-        if isinstance(value, DiceValue) and (value.scope != "all" or rule.roll_target != "all") and value.index > rule.dice_count:
+        if isinstance(value, DiceValue) and (value.scope != "all" or rule.roll_target != "all") and value.index > len(rule.dice_slots):
             raise ValueError(f"规则 {rule.id} 的骰子序号超过单个玩家的骰子数量。")
     for requirement in rule.requires_items:
         if requirement.item_id not in (items or {}):
@@ -174,10 +174,21 @@ def format_condition(rule: ExecutableRule, definitions: dict[str, AttributeDefin
     return format_predicate(rule.condition, definitions)
 
 
+def format_dice(rule: ExecutableRule) -> str:
+    if rule.dice_sides is not None:
+        return f"{rule.dice_count}D{rule.dice_sides}"
+    return " + ".join(f"D{sides}" for sides in rule.dice_slots)
+
+
+def valid_rolls(values: tuple[int, ...], slots: tuple[int, ...]) -> bool:
+    return len(values) == len(slots) and all(type(value) is int and 1 <= value <= sides
+                                            for value, sides in zip(values, slots))
+
+
 def legacy_rule(rule: DiceCheck) -> ExecutableRule:
     return ExecutableRule(
-        id="legacy_check", name=rule.name, diceSides=rule.dice_sides,
-        condition=Condition(left=RollValue(kind="roll"), operator=">=", right=ConstantValue(kind="constant", value=rule.difficulty)),
+        id="legacy_check", name=rule.name, diceSides=rule.dice_sides, diceSpec=rule.dice_spec,
+        condition=Condition(left=RollValue(kind="roll") if rule.dice_spec is None else DiceAggregate(kind="diceAggregate", operation="sum"), operator=">=", right=ConstantValue(kind="constant", value=rule.difficulty)),
         onSuccess=[], onFailure=[],
     )
 
@@ -189,7 +200,7 @@ class PendingCheck:
     action_id: str
     actor: str
     name: str
-    dice_sides: int
+    dice_sides: int | None
     difficulty: int | None
     condition_text: str
     rule: ExecutableRule
@@ -197,6 +208,11 @@ class PendingCheck:
     target_id: str | None = None
     roll_actor_ids: tuple[str, ...] = ()
     rolls: dict[str, tuple[int, ...]] = field(default_factory=dict)
+    queue_entry_id: str | None = None
+
+    @property
+    def dice_label(self) -> str:
+        return format_dice(self.rule)
 
     @property
     def participants(self) -> tuple[str, ...]:
@@ -357,8 +373,8 @@ class RuleEngine:
         if check.id != check_id:
             raise ValueError("检定编号不匹配，请提交当前检定的骰点。")
         results = (dice_result,) if type(dice_result) is int else tuple(dice_result) if isinstance(dice_result, (list, tuple)) else ()
-        if len(results) != check.rule.dice_count or any(type(value) is not int or not 1 <= value <= check.dice_sides for value in results):
-            raise ValueError(f"每位投骰者必须提交 {check.rule.dice_count} 个 D{check.dice_sides} 骰点，每个均为 1 至 {check.dice_sides} 的整数。")
+        if not valid_rolls(results, check.rule.dice_slots):
+            raise ValueError(f"请按 {check.dice_label} 的顺序提交每颗骰子的有效整数点数。")
         roller = roller_id or check.next_roller
         if roller not in check.participants or roller in check.rolls:
             raise ValueError("该玩家不属于本次待投骰人员，或已经提交过骰点。")

@@ -185,7 +185,8 @@ class RuleBranch(RuleModel):
 class ExecutableRule(RuleModel):
     id: Text
     name: Text
-    dice_sides: DiceSides = Field(alias="diceSides")
+    dice_sides: DiceSides | None = Field(alias="diceSides", default=None)
+    dice_spec: tuple[DiceSides, ...] | None = Field(alias="diceSpec", default=None, min_length=1, max_length=20)
     dice_count: int = Field(alias="diceCount", default=1, ge=1, le=20, strict=True)
     roll_target: Literal["actor", "target", "all"] = Field(alias="rollTarget", default="actor")
     prepare: list[StateEffect] = Field(default_factory=list)
@@ -196,8 +197,16 @@ class ExecutableRule(RuleModel):
     requires_items: list[ItemRequirement] = Field(alias="requiresItems", default_factory=list)
     requires_attributes: list[AttributeRequirement] = Field(alias="requiresAttributes", default_factory=list)
 
+    @property
+    def dice_slots(self) -> tuple[int, ...]:
+        return self.dice_spec if self.dice_spec is not None else (self.dice_sides,) * self.dice_count
+
     @model_validator(mode="after")
     def validate_branches(self):
+        if (self.dice_sides is None) == (self.dice_spec is None):
+            raise ValueError("请指定 diceSides 或 diceSpec，二选一。")
+        if self.dice_spec is not None and self.dice_count != 1:
+            raise ValueError("使用 diceSpec 时，骰子数量由列表决定。")
         if any(effect.store != "variable" for effect in self.prepare):
             raise ValueError("检定 prepare 阶段仅允许设置本次行动的临时变量。")
         if self.branches:

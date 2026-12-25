@@ -13,10 +13,10 @@ from item_schema import ParsedLifecycle
 from kp_config import Difficulty, ModuleConfig
 from memory_manager import MemoryEvent, MemoryTurn
 from player_manager import PlayerState
-from rule_engine import PendingCheck, legacy_rule
+from rule_engine import PendingCheck, legacy_rule, valid_rolls
 from rule_schema import CompiledRule, ExecutableRule, ItemEffect
 from rule_runtime import RuleState
-from story_manager import StoryManager
+from story_manager import QueuedCheck, StoryManager
 
 
 SAVE_DB = Path(__file__).parent / "data" / "saves" / "games.sqlite3"
@@ -59,6 +59,8 @@ class GameSnapshot(BaseModel):
     memory_turns: list[MemoryTurn]
     memory_events: list[MemoryEvent]
     pending_check: PendingCheck | None = None
+    away_players: set[str] = Field(default_factory=set)
+    check_queue: list[QueuedCheck] = Field(default_factory=list)
     pending_narration: NarrationJob | None = None
     pending_intent: IntentJob | None = None
     retry_narration: NarrationJob | None = None
@@ -76,6 +78,7 @@ class GameSnapshot(BaseModel):
             visited_nodes=story.clues.visited_nodes, revealed_clues=story.clues.revealed_ids,
             players=list(story.players.players.values()), selected_roles=story.selected_roles, memory_turns=story.memory.turns,
             memory_events=story.memory.events, pending_check=story.pending_check,
+            away_players=story.away_players, check_queue=story.check_queue,
             pending_narration=pending, retry_narration=retry, pending_intent=intent,
             rule_state=story.rules.state, ai_paused=ai_paused, operation_results=operations or [],
         )
@@ -124,6 +127,18 @@ class GameSnapshot(BaseModel):
         story.memory.events = list(self.memory_events)
         self._validate_pending_check(story)
         story.rules.pending_check = self.pending_check
+        if self.away_players - story.players.players.keys():
+            raise ValueError("存档包含未知的离席角色。")
+        queued_players = {entry.player_id for entry in self.check_queue}
+        if (len(queued_players) != len(self.check_queue)
+                or len({entry.id for entry in self.check_queue}) != len(self.check_queue)
+                or queued_players - story.players.players.keys()
+                or queued_players & self.away_players
+                or any(entry.node_id not in story.nodes or (entry.target_id is not None
+                       and entry.target_id not in story.players.players) for entry in self.check_queue)):
+            raise ValueError("存档中的检定队列无效。")
+        story.away_players = set(self.away_players)
+        story.check_queue = list(self.check_queue)
         story.rules.state = deepcopy(self.rule_state)
         story.reward_claims = set(self.reward_claims)
         if "reward_claims" not in self.model_fields_set:
@@ -249,7 +264,7 @@ class GameSnapshot(BaseModel):
         participants = tuple(story.players.players) if expected.roll_target == "all" else ((check.target_id,) if expected.roll_target == "target" else (check.actor_id,))
         if check.participants != participants or set(check.rolls) - set(participants) or check.next_roller is None:
             raise ValueError("存档中的待投骰玩家状态无效。")
-        if any(len(values) != expected.dice_count or any(type(value) is not int or not 1 <= value <= expected.dice_sides for value in values) for values in check.rolls.values()):
+        if any(not valid_rolls(values, expected.dice_slots) for values in check.rolls.values()):
             raise ValueError("存档包含超出范围的已提交骰点。")
         if (check.node_id, check.action_id) in story.completed_once:
             raise ValueError("存档的待检定行动已完成。")

@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
 import os
-from typing import Annotated, get_args
+from typing import Annotated, Literal, get_args
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
@@ -88,6 +88,15 @@ class ActionRequest(PlayerRequest):
         if (self.action_id is None) == (self.text is None) or not (self.action_id or self.text or "").strip():
             raise ValueError("Provide either actionId or nonempty text.")
         return self
+
+
+class QueueCheckRequest(PlayerRequest):
+    action_id: str = Field(alias="actionId", min_length=1)
+    target_id: str | None = Field(default=None, alias="targetId")
+
+
+class PresenceRequest(PlayerRequest):
+    presence: Literal["present", "away"]
 
 
 class CheckRequest(PlayerRequest):
@@ -198,11 +207,31 @@ def create_app(store: SaveStore | None = None, *, modules: Path = MODULES, clien
                     session.ai_paused = True
                 yield client, model
 
+    def advance_check_queue(session):
+        story = session.story
+        if session.pending_intent or session.pending_narration:
+            return
+        changed = False
+        while story.check_queue and story.pending_check is None:
+            before = game_state(session)
+            entry = story.check_queue.pop(0)
+            result = story.activate_queued_check(entry)
+            record_operation(session, before, result, operation="activate_check", player_id=entry.player_id,
+                             action_id=entry.action_id, target_id=entry.target_id, queue_entry_id=entry.id)
+            changed = True
+        if changed:
+            session.save()
+
+    def require_queue_turn(session):
+        if session.story.check_queue and session.story.pending_check is None:
+            raise ApiError(409, "check_queue_pending", "请先调用 resume 恢复排队检定。")
+
     def complete(session, text, result, client, model, *, before, operation, player_id=None, **references):
         story = session.story
         recorded = record_operation(session, before, result, operation=operation, player_id=player_id, **references)
         session.begin_narration(text, story.public_text(result.message), story.public_text(result.message), npc_id=result.npc_id, player_id=player_id)
         finish(session, client, model)
+        advance_check_queue(session)
         state = game_state(session)
         state["result"] = recorded
         return state
@@ -210,6 +239,7 @@ def create_app(store: SaveStore | None = None, *, modules: Path = MODULES, clien
     def mutate(game_id, request, operation, *, kind, local=False, **references):
         with game_lock(game_id):
             session = load(game_id, request)
+            require_queue_turn(session)
             if session.pending_intent:
                 raise ApiError(409, "pending_intent", "请先恢复或取消尚未识别的行动。")
             if session.pending_narration:
@@ -257,7 +287,7 @@ def create_app(store: SaveStore | None = None, *, modules: Path = MODULES, clien
         if any(guard.contains_locked(identifier) for identifier in public_ids):
             issues.append("公共 ID 或资源 ID 与受保护线索重叠。请改为稳定且不含秘密的 ID。")
         warnings = ["分支检查基于节点连通性，仍需试玩验证物品、标记及属性条件是否会导致剧情卡死。"]
-        dice = sorted({action.check.dice_sides for node in module.nodes for action in node.actions if action.check})
+        dice = sorted({sides for node in module.nodes for action in node.actions if action.check for sides in action.check.dice_slots})
         return module, ModuleReport(valid=not issues, issues=issues, warnings=warnings, module=module_summary(module), diceSides=dice)
 
     def registered_module(module_id: str) -> ModuleConfig:
@@ -319,7 +349,7 @@ def create_app(store: SaveStore | None = None, *, modules: Path = MODULES, clien
             report.ruleCount = len(rules)
             report.itemCount = len(lifecycle.items)
             report.buffCount = len(lifecycle.buffs)
-            report.diceSides = sorted(set(report.diceSides) | {rule.dice_sides for rule in rules.values() if isinstance(rule, ExecutableRule)})
+            report.diceSides = sorted(set(report.diceSides) | {sides for rule in rules.values() if isinstance(rule, ExecutableRule) for sides in rule.dice_slots})
             other_dice = set(report.diceSides) - {6, 8, 10, 12}
             if other_dice:
                 report.warnings.append(f"模组使用了额外骰面：{sorted(other_dice)}，前端需支持虚拟骰。")
@@ -462,6 +492,9 @@ def create_app(store: SaveStore | None = None, *, modules: Path = MODULES, clien
         with game_lock(game_id):
             session = load(game_id, request)
             story = session.story
+            require_queue_turn(session)
+            if request.player_id in story.away_players:
+                raise ApiError(409, "player_away", "请先返回座位。")
             if session.pending_intent or session.pending_narration:
                 raise ApiError(409, "pending_request", "请先恢复或取消待处理请求。")
             if story.current_node.ending:
@@ -493,6 +526,45 @@ def create_app(store: SaveStore | None = None, *, modules: Path = MODULES, clien
                     return process_intent(session, client, model)
             except ValueError as error:
                 raise HTTPException(400, story.public_text(str(error))) from error
+
+    @app.post("/games/{game_id}/checks/request", response_model=GameStateResponse, response_model_exclude_unset=True)
+    def request_check(game_id: str, request: QueueCheckRequest):
+        with game_lock(game_id):
+            session = load(game_id, request)
+            story = session.story
+            if story.current_node.ending:
+                raise ApiError(409, "game_ended", "游戏已结束。")
+            if session.pending_intent or session.pending_narration:
+                raise ApiError(409, "pending_request", "请先恢复或取消待处理请求。")
+            if request.player_id in story.away_players:
+                raise ApiError(409, "player_away", "请先返回座位。")
+            before = game_state(session)
+            try:
+                story.enqueue_check(request.player_id, request.action_id, request.target_id)
+            except ValueError as error:
+                raise ApiError(400, "invalid_check_request", story.public_text(str(error))) from error
+            entry = story.check_queue[-1]
+            recorded = record_operation(session, before, ActionResult("已收到检定申请。", True),
+                                        operation="queue_check", player_id=request.player_id, action_id=request.action_id,
+                                        target_id=request.target_id, queue_entry_id=entry.id)
+            session.save()
+            advance_check_queue(session)
+            state = game_state(session)
+            state["result"] = recorded
+            return state
+
+    @app.post("/games/{game_id}/presence", response_model=GameStateResponse, response_model_exclude_unset=True)
+    def presence(game_id: str, request: PresenceRequest):
+        with game_lock(game_id):
+            session = load(game_id, request)
+            before = game_state(session)
+            result = session.story.set_presence(request.player_id, request.presence == "away")
+            recorded = record_operation(session, before, result, operation="presence", player_id=request.player_id)
+            session.save()
+            advance_check_queue(session)
+            state = game_state(session)
+            state["result"] = recorded
+            return state
 
     @app.post("/games/{game_id}/dice", response_model=GameStateResponse, response_model_exclude_unset=True)
     def dice(game_id: str, request: DiceRequest):
@@ -554,6 +626,7 @@ def create_app(store: SaveStore | None = None, *, modules: Path = MODULES, clien
                     elif failed:
                         session.ai_paused = True
                         session.save()
+            advance_check_queue(session)
             return game_state(session)
 
     @app.post("/games/{game_id}/cancel-intent", response_model=GameStateResponse, response_model_exclude_unset=True)
