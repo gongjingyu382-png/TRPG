@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>骰子实验室</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #17181c;
+        font-family: system-ui, sans-serif;
+      }
+
+      #app {
+        position: fixed;
+        inset: 0;
+        touch-action: none;
+      }
+
+      #results {
+        position: fixed;
+        left: 16px;
+        top: 66px;
+        color: #ffd166;
+        font-size: 22px;
+        font-weight: bold;
+        background: rgba(0, 0, 0, 0.45);
+        padding: 10px 14px;
+        border-radius: 10px;
+      }
+
+      #hint {
+        position: fixed;
+        left: 16px;
+        bottom: 66px;
+        color: #e9d39b;
+        font-size: 14px;
+        background: rgba(15, 30, 22, 0.8);
+        padding: 8px 12px;
+        border-radius: 8px;
+      }
+
+      #history {
+        position: fixed;
+        right: 16px;
+        top: 66px;
+        width: 230px;
+        max-height: 55vh;
+        overflow: auto;
+        background: rgba(15, 30, 22, 0.8);
+        border-radius: 10px;
+        padding: 10px 12px;
+        color: #e9d39b;
+        font-size: 13px;
+        z-index: 5;
+      }
+
+      #history .entry {
+        padding: 5px 0;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+
+      #history .entry:last-child {
+        border-bottom: none;
+      }
+
+      #controls {
+        position: fixed;
+        left: 50%;
+        bottom: 74px;
+        transform: translateX(-50%);
+        z-index: 10;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        background: rgba(20, 21, 25, 0.9);
+        padding: 14px 16px;
+        border-radius: 14px;
+        color: #e8e8ea;
+        max-width: min(94vw, 760px);
+      }
+
+      #picker {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: center;
+      }
+
+      #tray-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+
+      #tray {
+        min-width: 180px;
+        background: #17181c;
+        border: 1px solid #454a55;
+        padding: 8px 10px;
+        border-radius: 8px;
+        font-size: 14px;
+        text-align: center;
+      }
+
+      button {
+        background: #1f3a2d;
+        color: #e9d39b;
+        border: 1px solid #a8893f;
+        border-radius: 8px;
+        padding: 8px 12px;
+        cursor: pointer;
+        font-size: 14px;
+      }
+
+      button.active {
+        background: #a8893f;
+        border-color: #a8893f;
+        color: #102018;
+      }
+
+      #roll {
+        background: #a8893f;
+        color: #102018;
+        font-weight: bold;
+      }
+
+      #skin-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        justify-content: center;
+        font-size: 13px;
+      }
+
+      #result-panel {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.35);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.18s ease;
+      }
+
+      #result-panel.show {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      #result-card {
+        background: #17271f;
+        border: 1px solid #a8893f;
+        border-radius: 16px;
+        padding: 24px 30px;
+        text-align: center;
+        color: #e9d39b;
+        transform: rotate(var(--rotate, 0deg)) scale(0.85);
+        transition: transform 0.18s ease;
+      }
+
+      #result-panel.show #result-card {
+        transform: rotate(var(--rotate, 0deg)) scale(1);
+      }
+
+      #result-label {
+        font-size: 14px;
+        color: #b8a06a;
+      }
+
+      #result-big {
+        font-size: 64px;
+        font-weight: bold;
+        color: #e9d39b;
+        margin: 8px 0;
+      }
+
+      #result-detail {
+        font-size: 16px;
+        color: #cbbd8e;
+      }
+
+      #result-actions {
+        margin-top: 18px;
+        display: flex;
+        gap: 12px;
+        justify-content: center;
+      }
+
+      #push-roll {
+        background: #6b4b2a;
+        color: #f2e0a8;
+        font-weight: bold;
+      }
+
+      #zones {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 2;
+      }
+
+      .zone {
+        position: absolute;
+        pointer-events: none;
+        border: 2px solid rgba(255, 255, 255, 0.25);
+        color: rgba(255, 255, 255, 0.85);
+        background: rgba(15, 17, 21, 0.78);
+        font-size: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .zone.active {
+        background: rgba(20, 25, 32, 0.92);
+      }
+
+      #zone-0 {
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 58px;
+      }
+
+      #zone-1 {
+        right: 0;
+        top: 58px;
+        bottom: 58px;
+        width: 58px;
+        writing-mode: vertical-rl;
+      }
+
+      #zone-2 {
+        left: 0;
+        right: 0;
+        top: 0;
+        height: 58px;
+      }
+
+      #zone-3 {
+        left: 0;
+        top: 58px;
+        bottom: 58px;
+        width: 58px;
+        writing-mode: vertical-rl;
+      }
+
+      #actor-label {
+        position: fixed;
+        top: 66px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(0, 0, 0, 0.5);
+        color: #ffffff;
+        padding: 8px 14px;
+        border-radius: 10px;
+        z-index: 10;
+        font-size: 14px;
+      }
+
+      #top-bar {
+        position: fixed;
+        top: 6px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 30;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        background: rgba(15, 30, 22, 0.92);
+        border: 1px solid #a8893f;
+        border-radius: 12px;
+        padding: 8px 12px;
+        color: #e9d39b;
+        font-size: 13px;
+      }
+
+      #map-menu {
+        position: fixed;
+        z-index: 40;
+        display: flex;
+        gap: 6px;
+        background: rgba(15, 30, 22, 0.94);
+        border: 1px solid #a8893f;
+        border-radius: 10px;
+        padding: 8px;
+        transform: translate(-50%, -120%);
+      }
+
+      #map-menu.hidden {
+        display: none;
+      }
+
+      #map-menu button {
+        font-size: 12px;
+        padding: 6px 8px;
+      }
+
+      #seat-layer {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 8;
+      }
+
+      .seat {
+        position: absolute;
+        pointer-events: auto;
+        background: rgba(15, 17, 21, 0.86);
+        border: 2px solid #454a55;
+        border-radius: 12px;
+        color: #e8e8ea;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        padding: 8px;
+        box-sizing: border-box;
+      }
+
+      .seat:not(.empty) {
+        isolation: isolate;
+        border: none;
+        color: #3b2e1e;
+        background: transparent;
+      }
+
+      .paper-front {
+        position: absolute;
+        inset: 0;
+        background-repeat: no-repeat;
+        background-size: 100% 100%;
+      }
+
+      .paper-front {
+        z-index: 3;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 10px;
+        box-sizing: border-box;
+      }
+
+      .seat.menu-paper .paper-front {
+        background-size: 108% 108%;
+      }
+
+
+      .seat.empty {
+        border-style: dashed;
+        color: #8a929e;
+      }
+
+      .seat.turn {
+        border-color: #ffd166;
+        box-shadow: 0 0 14px rgba(255, 209, 102, 0.4);
+      }
+
+      .panel-title {
+        font-weight: bold;
+        margin-bottom: 4px;
+        color: #3b2e1e;
+      }
+
+      .panel-info {
+        width: 100%;
+        min-height: 30px;
+        background: rgba(255, 255, 255, 0.18);
+        border-radius: 6px;
+        color: #4a3820;
+        font-size: 11px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 4px;
+        box-sizing: border-box;
+        margin-bottom: 6px;
+      }
+
+      .panel-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        justify-content: center;
+      }
+
+      .panel-actions button {
+        font-size: 11px;
+        padding: 5px 7px;
+      }
+
+      .skin-menu {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        justify-content: center;
+        margin-top: 6px;
+      }
+
+      .skin-menu button {
+        font-size: 11px;
+        padding: 4px 6px;
+      }
+
+      .dice-picker {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        justify-content: center;
+        margin-top: 6px;
+      }
+
+      .dice-picker button {
+        font-size: 11px;
+        padding: 4px 6px;
+      }
+
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="results" style="display:none"></div>
+    <div id="history"></div>
+    <div id="hint">点按钮添加骰子再掷；按住画面越久力度越大，滑动方向决定投掷方向</div>
+    <div id="top-bar">
+      <span id="queue-label">排队：无</span>
+    </div>
+    <div id="seat-layer"></div>
+    <div id="map-menu" class="hidden">
+      <button id="map-add">添加地图</button>
+      <button id="map-top">置顶</button>
+      <button id="map-delete">删除</button>
+    </div>
+    <div id="zones" style="display:none">
+      <div id="zone-0" class="zone">玩家 1</div>
+      <div id="zone-1" class="zone">玩家 2</div>
+      <div id="zone-2" class="zone">玩家 3</div>
+      <div id="zone-3" class="zone">玩家 4</div>
+    </div>
+    <div id="actor-label" style="display:none">当前行动人：玩家 1</div>
+
+    <div id="controls" style="display:none">
+      <div id="picker">
+        <button data-kind="d4">d4</button>
+        <button data-kind="d6">d6</button>
+        <button data-kind="d8">d8</button>
+        <button data-kind="d10">d10</button>
+        <button data-kind="d12">d12</button>
+        <button data-kind="d20">d20</button>
+        <button data-kind="d100">d100</button>
+      </div>
+      <div id="tray-row">
+        <span id="tray">还没有选择骰子</span>
+        <button id="undo">撤销</button>
+        <button id="clear">清空</button>
+        <button id="roll">掷骰子</button>
+      </div>
+      <div id="skin-row">
+        <span>外观：</span>
+        <button data-skin="texture" class="active">数字骰</button>
+        <button data-skin="image">图片骰</button>
+        <button data-skin="glass">玻璃骰</button>
+        <button data-skin="procedural">彩色骰</button>
+      </div>
+    </div>
+
+    <div id="result-panel">
+      <div id="result-card">
+        <div id="result-label">本次结果</div>
+        <div id="result-big">--</div>
+        <div id="result-detail"></div>
+        <div id="result-actions">
+          <button id="confirm">确定</button>
+          <button id="push-roll">孤注一掷</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

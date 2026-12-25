@@ -1,0 +1,10 @@
+node_modules
+dist
+.npm-cache
+sreenshots
+
+# 暂不上传的可选资源
+assets/*.glb
+assets/羊皮纸5.png
+public/sounds/kenney_casino-audio.zip
+public/sounds/kenney_casino-audio/Preview.ogg
